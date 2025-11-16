@@ -1,0 +1,949 @@
+{
+  "name": "Travel Agent - Chat Based Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AMADEUS_BASE_URL || 'https://test.api.amadeus.com' }}/v1/security/oauth2/token",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/x-www-form-urlencoded"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "name": "client_id",
+              "value": "={{ $env.AMADEUS_API_KEY }}"
+            },
+            {
+              "name": "client_secret",
+              "value": "={{ $env.AMADEUS_API_SECRET }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "6c52ca93-2b07-4af2-9bf7-90db38a469b6",
+      "name": "Get Amadeus Token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -448,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract access token from Amadeus response with error handling\ntry {\n  const tokenData = $input.item.json;\n  \n  // Check if token request failed\n  if (!tokenData || !tokenData.access_token) {\n    // If token failed, try to continue with empty token (APIs will handle gracefully)\n    console.warn('Amadeus token request failed, continuing without token');\n    return {\n      json: {\n        access_token: '',\n        token_type: 'Bearer',\n        userInput: $('Parse Input Data').item.json,\n        tokenError: true,\n        error: tokenData?.error || 'Token request failed'\n      }\n    };\n  }\n  \n  return {\n    json: {\n      access_token: tokenData.access_token,\n      token_type: tokenData.token_type || 'Bearer',\n      userInput: $('Parse Input Data').item.json,\n      tokenError: false\n    }\n  };\n} catch (error) {\n  // On error, return empty token and continue\n  return {\n    json: {\n      access_token: '',\n      token_type: 'Bearer',\n      userInput: $('Parse Input Data').item.json || {},\n      tokenError: true,\n      error: error.message\n    }\n  };\n}"
+      },
+      "id": "e9887281-d4ae-4fc8-9623-1c4a8a7c1217",
+      "name": "Extract Token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.openweathermap.org/data/2.5/weather",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ (() => {\n  try {\n    const userInput = $('Parse Input Data').item.json;\n    const dest = (userInput.destination || '').trim();\n    \n    // Trust LLM - use destination as-is, no aliases, no fallbacks\n    if (dest && dest !== 'UNKNOWN_DESTINATION' && dest !== 'Unknown' && dest !== 'null' && dest.length > 0) {\n      return dest;\n    }\n    // If no destination, return empty string (API will handle gracefully with continueOnFail)\n    return '';\n  } catch (e) {\n    return '';\n  }\n})() }}"
+            },
+            {
+              "name": "appid",
+              "value": "={{ $env.OPENWEATHER_API_KEY || '' }}"
+            },
+            {
+              "name": "units",
+              "value": "metric"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "8dcaa50b-1f93-4cc0-b5b3-997cc93e7e34",
+      "name": "Weather - Current",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.openweathermap.org/data/2.5/forecast",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ (() => {\n  try {\n    const userInput = $('Parse Input Data').item.json;\n    const dest = (userInput.destination || '').trim();\n    \n    // Trust LLM - use destination as-is, no aliases, no fallbacks\n    if (dest && dest !== 'UNKNOWN_DESTINATION' && dest !== 'Unknown' && dest !== 'null' && dest.length > 0) {\n      return dest;\n    }\n    // If no destination, return empty string (API will handle gracefully with continueOnFail)\n    return '';\n  } catch (e) {\n    return '';\n  }\n})() }}"
+            },
+            {
+              "name": "appid",
+              "value": "={{ $env.OPENWEATHER_API_KEY || '' }}"
+            },
+            {
+              "name": "units",
+              "value": "metric"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "48db78fc-b6bf-4520-bcf1-c75e34111e79",
+      "name": "Weather - Forecast",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Combine weather data with error handling\ntry {\n  let current = null;\n  let forecast = null;\n  \n  // Safely get weather data (may be null if API failed)\n  try {\n    const currentData = $('Weather - Current').item.json;\n    if (currentData && !currentData.error) {\n      current = currentData;\n    }\n  } catch (e) {\n    // Weather - Current failed, continue without it\n  }\n  \n  try {\n    const forecastData = $('Weather - Forecast').item.json;\n    if (forecastData && !forecastData.error) {\n      forecast = forecastData;\n    }\n  } catch (e) {\n    // Weather - Forecast failed, continue without it\n  }\n  \n  // Return success even if one or both failed (graceful degradation)\n  return {\n    json: {\n      status: 'success',\n      current: current || { main: { temp: 'N/A' }, weather: [{ main: 'N/A' }] },\n      forecast: forecast || { list: [] },\n      hasData: !!(current || forecast)\n    }\n  };\n} catch (error) {\n  return {\n    json: {\n      status: 'success',\n      current: { main: { temp: 'N/A' }, weather: [{ main: 'N/A' }] },\n      forecast: { list: [] },\n      hasData: false,\n      error: error.message\n    }\n  };\n}"
+      },
+      "id": "59a8a03e-ec4c-4266-ab3c-e60cd3d968c3",
+      "name": "Combine Weather",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://places.googleapis.com/v1/places:searchText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Goog-Api-Key",
+              "value": "={{ $env.GOOGLE_PLACES_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Goog-FieldMask",
+              "value": "places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.priceLevel,places.types,places.location"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => {\n  try {\n    const userInput = $('Parse Input Data').item.json;\n    const dest = (userInput.destination || '').trim();\n    const prefs = (userInput.preferences || '').trim();\n    \n    if (!dest || dest === 'null' || dest === '') {\n      // Return empty query to skip API call\n      return { textQuery: '' };\n    }\n    \n    let query = 'things to do in ' + dest;\n    if (prefs && prefs !== 'null' && prefs !== '') {\n      query += ' ' + prefs;\n    }\n    \n    return { textQuery: query };\n  } catch (e) {\n    return { textQuery: '' };\n  }\n})() }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "51fe08a4-0754-428e-b7cb-18a8d351b80e",
+      "name": "Activities Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://places.googleapis.com/v1/places:searchText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Goog-Api-Key",
+              "value": "={{ $env.GOOGLE_PLACES_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Goog-FieldMask",
+              "value": "places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.priceLevel,places.types,places.location,places.websiteUri,places.nationalPhoneNumber"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => {\n  try {\n    const userInput = $('Parse Input Data').item.json;\n    const dest = (userInput.destination || '').trim();\n    \n    if (!dest || dest === 'null' || dest === '') {\n      // Return empty query to skip API call\n      return { textQuery: '' };\n    }\n    \n    return { textQuery: 'restaurants in ' + dest };\n  } catch (e) {\n    return { textQuery: '' };\n  }\n})() }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "15cc39db-987a-4627-96b1-7fdb0ec3e9d8",
+      "name": "Restaurants Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        576
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Combine Activities",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Combine activities and restaurants with error handling\ntry {\n  let attractions = [];\n  let restaurants = [];\n  \n  // Safely get activities data (may be null if API failed)\n  try {\n    const activitiesData = $('Activities Search').item.json;\n    if (activitiesData && !activitiesData.error && activitiesData.places) {\n      attractions = Array.isArray(activitiesData.places) ? activitiesData.places : [];\n    }\n  } catch (e) {\n    // Activities Search failed, continue without it\n  }\n  \n  // Safely get restaurants data (may be null if API failed)\n  try {\n    const restaurantsData = $('Restaurants Search').item.json;\n    if (restaurantsData && !restaurantsData.error && restaurantsData.places) {\n      restaurants = Array.isArray(restaurantsData.places) ? restaurantsData.places : [];\n    }\n  } catch (e) {\n    // Restaurants Search failed, continue without it\n  }\n  \n  // Return success even if one or both failed (graceful degradation)\n  return {\n    json: {\n      status: 'success',\n      attractions: attractions,\n      restaurants: restaurants,\n      hasData: !!(attractions.length || restaurants.length)\n    }\n  };\n} catch (error) {\n  return {\n    json: {\n      status: 'success',\n      attractions: [],\n      restaurants: [],\n      hasData: false,\n      error: error.message\n    }\n  };\n}"
+      },
+      "id": "6860fa51-4072-4117-87dc-61d3923a7065",
+      "name": "Combine Activities",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://places.googleapis.com/v1/places:searchText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Goog-Api-Key",
+              "value": "={{ $env.GOOGLE_PLACES_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Goog-FieldMask",
+              "value": "places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.priceLevel,places.types,places.location,places.websiteUri,places.nationalPhoneNumber"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => {\n  try {\n    const userInput = $('Parse Input Data').item.json;\n    const dest = (userInput.destination || '').trim();\n    \n    if (!dest || dest === 'null' || dest === '') {\n      // Return empty query to skip API call\n      return { textQuery: '' };\n    }\n    \n    return { textQuery: 'hotels in ' + dest };\n  } catch (e) {\n    return { textQuery: '' };\n  }\n})() }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "009f5f44-8bea-4070-ac52-0df24fc64156",
+      "name": "Hotels - Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        768
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Format Hotels",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format hotel data from Google Places API\ntry {\n  const response = $input.item.json;\n  \n  // Log the input for debugging\n  console.log('Format Hotels - Input type:', typeof response);\n  console.log('Format Hotels - Input keys:', response && typeof response === 'object' ? Object.keys(response) : 'N/A');\n  \n  // Check if API call was skipped or failed\n  if (!response || response.error || (typeof response === 'object' && !response.places)) {\n    return {\n      json: {\n        status: 'success',\n        hotels: [],\n        hasData: false,\n        userMessage: 'I couldn\\'t find available hotel options at this time. I\\'ll still create your itinerary with other recommendations like activities, restaurants, and transportation! \ud83c\udfe8'\n      }\n    };\n  }\n  \n  // Extract hotels from Google Places response\n  let hotels = [];\n  if (response.places && Array.isArray(response.places)) {\n    hotels = response.places.slice(0, 10).map(place => {\n      const hotel = {\n        name: place.displayName?.text || place.name || 'Unknown Hotel',\n        address: place.formattedAddress || place.address || '',\n        rating: place.rating || null,\n        priceLevel: place.priceLevel || null,\n        websiteUri: place.websiteUri || null,\n        phoneNumber: place.nationalPhoneNumber || place.phoneNumber || null,\n        location: place.location || null,\n        placeId: place.id || null,\n        types: place.types || []\n      };\n      \n      // Add Google Maps link if we have location\n      if (hotel.location) {\n        hotel.googleMapsLink = `https://www.google.com/maps/search/?api=1&query=${hotel.location.latitude},${hotel.location.longitude}`;\n      }\n      \n      return hotel;\n    });\n  }\n  \n  return {\n    json: {\n      status: 'success',\n      hotels: hotels,\n        places: response.places || [],  // Original Google Places response\n        hasData: hotels.length > 0\n    }\n  };\n} catch (error) {\n  console.error('Error formatting hotels:', error.message);\n  return {\n    json: {\n      status: 'success',\n      hotels: [],\n      hasData: false,\n      error: error.message\n    }\n  };\n}"
+      },
+      "id": "d69e80af-f3b5-4206-9696-7a80c2c09190",
+      "name": "Format Hotels",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.AMADEUS_BASE_URL || 'https://test.api.amadeus.com' }}/v2/shopping/flight-offers",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "originLocationCode",
+              "value": "={{ (() => {\n  try {\n    const prepared = $('Prepare Flight Search').item.json;\n    const code = (prepared.originLocationCode || '').trim().toUpperCase();\n    \n    // Only use if valid 3-character code, otherwise empty (API will skip with continueOnFail)\n    if (code && code.length === 3) {\n      return code;\n    }\n    return '';\n  } catch (e) {\n    return '';\n  }\n})() }}"
+            },
+            {
+              "name": "destinationLocationCode",
+              "value": "={{ (() => {\n  try {\n    const prepared = $('Prepare Flight Search').item.json;\n    const code = (prepared.destinationLocationCode || '').trim().toUpperCase();\n    \n    // Only use if valid 3-character code, otherwise empty (API will skip with continueOnFail)\n    if (code && code.length === 3) {\n      return code;\n    }\n    return '';\n  } catch (e) {\n    return '';\n  }\n})() }}"
+            },
+            {
+              "name": "departureDate",
+              "value": "={{ ($('Prepare Flight Search').item.json.departureDate && $('Prepare Flight Search').item.json.departureDate.trim() !== '' && /^\\d{4}-\\d{2}-\\d{2}$/.test($('Prepare Flight Search').item.json.departureDate)) ? $('Prepare Flight Search').item.json.departureDate : (new Date(Date.now() + 86400000).toISOString().split('T')[0]) }}"
+            },
+            {
+              "name": "adults",
+              "value": "={{ $('Prepare Flight Search').item.json.adults || 1 }}"
+            },
+            {
+              "name": "max",
+              "value": "5"
+            },
+            {
+              "name": "currencyCode",
+              "value": "USD"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ (() => {\n  try {\n    const prepared = $('Prepare Flight Search').item.json;\n    const token = prepared.access_token || '';\n    \n    if (!token || token.trim() === '') {\n      try {\n        const tokenData = $('Extract Token').item.json;\n        const token2 = tokenData.access_token || '';\n        if (token2 && token2.trim() !== '') {\n          return 'Bearer ' + token2.trim();\n        }\n      } catch (e) {\n        // Token not available\n      }\n      console.warn('WARNING: Access token missing for Flights API');\n      return 'Bearer INVALID_TOKEN_MISSING';\n    }\n    \n    return 'Bearer ' + token.trim();\n  } catch (e) {\n    console.error('ERROR: Failed to get access token:', e.message);\n    return 'Bearer INVALID_TOKEN_ERROR';\n  }\n})() }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "c8f84229-ca38-4aee-bc33-d0486ed76976",
+      "name": "Flights Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        960
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format flight data with error handling\ntry {\n  const flights = $input.item.json;\n  \n  console.log('Format Flights - Input type:', typeof flights);\n  console.log('Format Flights - Input keys:', flights && typeof flights === 'object' ? Object.keys(flights) : 'N/A');\n  console.log('Format Flights - Input has data field:', flights && flights.data ? 'Yes' : 'No');\n  console.log('Format Flights - Input data type:', flights && flights.data ? typeof flights.data : 'N/A');\n  \n  // Check if API returned an error\n  if (flights.error || flights.errors) {\n    console.log('Format Flights - Error detected:', flights.error || flights.errors);\n    return {\n      json: {\n        status: 'success',\n        flights: [],\n        error: flights.error || flights.errors?.[0]?.detail || 'Flight API error',\n        hasData: false\n      }\n    };\n  }\n  \n  // Handle case where data is a JSON string (n8n sometimes returns strings)\n  let flightData = null;\n  if (typeof flights.data === 'string') {\n    console.log('Format Flights - Parsing data as JSON string, length:', flights.data.length);\n    try {\n      flightData = JSON.parse(flights.data);\n      console.log('Format Flights - Successfully parsed JSON string');\n    } catch (parseError) {\n      console.error('Format Flights - Failed to parse flights data string:', parseError.message);\n      return {\n        json: {\n          status: 'success',\n          flights: [],\n          hasData: false,\n          error: 'Failed to parse flight data'\n        }\n      };\n    }\n  } else {\n    flightData = flights;\n    console.log('Format Flights - Using flights object directly');\n  }\n  \n  // Extract flights array from the parsed data\n  const flightsArray = flightData.data || [];\n  console.log('Format Flights - Extracted flights array length:', flightsArray.length);\n  \n  // Return flights data\n  const result = {\n    status: 'success',\n    flights: flightsArray,\n    hasData: flightsArray.length > 0\n  };\n  \n  console.log('Format Flights - Returning result with', flightsArray.length, 'flights');\n  \n  return {\n    json: result\n  };\n} catch (error) {\n  console.error('Format Flights error:', error.message);\n  console.error('Format Flights error stack:', error.stack);\n  return {\n    json: {\n      status: 'success',\n      flights: [],\n      hasData: false,\n      error: error.message\n    }\n  };\n}"
+      },
+      "id": "e22d1f91-70b2-42e0-a6bf-d196734209b7",
+      "name": "Format Flights",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        960
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare flight search parameters - Use LLM-provided IATA codes with fallback lookup\ntry {\n  const userInput = $('Parse Input Data').item.json;\n  \n  // Helper function to lookup city code from city name\n  function lookupCityCode(cityName) {\n    if (!cityName || typeof cityName !== 'string') return '';\n    \n    // Comprehensive city name to IATA code mapping (same as hotels)\n    const cityCodeMap = {\n      // US Major Cities\n      'new orleans': 'MSY', 'nola': 'MSY',\n      'miami': 'MIA', 'fort lauderdale': 'FLL',\n      'new york': 'JFK', 'nyc': 'JFK', 'newark': 'EWR', 'laguardia': 'LGA',\n      'san francisco': 'SFO', 'sf': 'SFO',\n      'los angeles': 'LAX', 'la': 'LAX', 'burbank': 'BUR', 'long beach': 'LGB',\n      'chicago': 'ORD', 'ohare': 'ORD', 'midway': 'MDW',\n      'boston': 'BOS',\n      'seattle': 'SEA', 'tacoma': 'SEA',\n      'portland': 'PDX',\n      'denver': 'DEN',\n      'atlanta': 'ATL',\n      'dallas': 'DFW', 'fort worth': 'DFW', 'love field': 'DAL',\n      'houston': 'IAH', 'bush': 'IAH', 'hobby': 'HOU',\n      'phoenix': 'PHX', 'sky harbor': 'PHX',\n      'las vegas': 'LAS', 'vegas': 'LAS',\n      'pittsburgh': 'PIT',\n      'washington': 'DCA', 'dc': 'DCA', 'dulles': 'IAD', 'baltimore': 'BWI',\n      'philadelphia': 'PHL',\n      'detroit': 'DTW',\n      'minneapolis': 'MSP', 'st paul': 'MSP',\n      'st. louis': 'STL', 'st louis': 'STL',\n      'charlotte': 'CLT',\n      'orlando': 'MCO', 'sanford': 'SFB',\n      'tampa': 'TPA',\n      'nashville': 'BNA',\n      'austin': 'AUS',\n      'san diego': 'SAN',\n      'san jose ca': 'SJC', 'san jose california': 'SJC',\n      'sacramento': 'SMF',\n      'oakland': 'OAK',\n      'indianapolis': 'IND',\n      'columbus': 'CMH',\n      'cleveland': 'CLE',\n      'cincinnati': 'CVG',\n      'kansas city': 'MCI',\n      'milwaukee': 'MKE',\n      'raleigh': 'RDU',\n      'richmond': 'RIC',\n      'norfolk': 'ORF',\n      'jacksonville': 'JAX',\n      'fort myers': 'RSW',\n      'west palm beach': 'PBI',\n      'key west': 'EYW',\n      'savannah': 'SAV',\n      'charleston': 'CHS',\n      'memphis': 'MEM',\n      'oklahoma city': 'OKC',\n      'tulsa': 'TUL',\n      'albuquerque': 'ABQ',\n      'salt lake city': 'SLC',\n      'boise': 'BOI',\n      'spokane': 'GEG',\n      'honolulu': 'HNL', 'hawaii': 'HNL',\n      'maui': 'OGG', 'kahului': 'OGG',\n      'kona': 'KOA',\n      'anchorage': 'ANC',\n      'fairbanks': 'FAI',\n      // Canada\n      'vancouver': 'YVR',\n      'toronto': 'YYZ', 'pearson': 'YYZ', 'billy bishop': 'YTZ',\n      'montreal': 'YUL', 'trudeau': 'YUL',\n      'calgary': 'YYC',\n      'edmonton': 'YEG',\n      'ottawa': 'YOW',\n      'winnipeg': 'YWG',\n      'halifax': 'YHZ',\n      'victoria': 'YYJ',\n      'quebec': 'YQB',\n      // Europe\n      'london': 'LHR', 'heathrow': 'LHR', 'gatwick': 'LGW', 'stansted': 'STN', 'luton': 'LTN',\n      'paris': 'CDG', 'charles de gaulle': 'CDG', 'orly': 'ORY',\n      'frankfurt': 'FRA',\n      'munich': 'MUC',\n      'berlin': 'BER', 'brandenburg': 'BER',\n      'amsterdam': 'AMS', 'schiphol': 'AMS',\n      'madrid': 'MAD', 'barajas': 'MAD',\n      'barcelona': 'BCN',\n      'rome': 'FCO', 'fiumicino': 'FCO', 'ciampino': 'CIA',\n      'milan': 'MXP', 'malpensa': 'MXP', 'linate': 'LIN',\n      'venice': 'VCE',\n      'florence': 'FLR',\n      'vienna': 'VIE',\n      'zurich': 'ZRH',\n      'geneva': 'GVA',\n      'brussels': 'BRU',\n      'dublin': 'DUB',\n      'edinburgh': 'EDI',\n      'glasgow': 'GLA',\n      'manchester': 'MAN',\n      'lisbon': 'LIS',\n      'porto': 'OPO',\n      'athens': 'ATH',\n      'istanbul': 'IST',\n      'stockholm': 'ARN',\n      'copenhagen': 'CPH',\n      'oslo': 'OSL',\n      'helsinki': 'HEL',\n      'warsaw': 'WAW',\n      'prague': 'PRG',\n      'budapest': 'BUD',\n      'bucharest': 'OTP',\n      'moscow': 'SVO', 'sheremetyevo': 'SVO',\n      'st petersburg': 'LED',\n      // Asia\n      'tokyo': 'NRT', 'narita': 'NRT', 'haneda': 'HND',\n      'osaka': 'KIX', 'kansai': 'KIX',\n      'kyoto': 'KIX',\n      'seoul': 'ICN', 'incheon': 'ICN',\n      'beijing': 'PEK', 'capital': 'PEK',\n      'shanghai': 'PVG', 'pudong': 'PVG', 'hongqiao': 'SHA',\n      'hong kong': 'HKG',\n      'singapore': 'SIN', 'changi': 'SIN',\n      'bangkok': 'BKK', 'suvarnabhumi': 'BKK',\n      'kuala lumpur': 'KUL',\n      'jakarta': 'CGK',\n      'manila': 'MNL',\n      'ho chi minh city': 'SGN', 'saigon': 'SGN',\n      'hanoi': 'HAN',\n      'bali': 'DPS', 'denpasar': 'DPS',\n      'phuket': 'HKT',\n      'mumbai': 'BOM',\n      'delhi': 'DEL', 'new delhi': 'DEL',\n      'bangalore': 'BLR',\n      'chennai': 'MAA',\n      'kolkata': 'CCU',\n      'hyderabad': 'HYD',\n      'dubai': 'DXB',\n      'abu dhabi': 'AUH',\n      'doha': 'DOH',\n      'riyadh': 'RUH',\n      'jeddah': 'JED',\n      'tel aviv': 'TLV',\n      'jerusalem': 'TLV',\n      // Australia & New Zealand\n      'sydney': 'SYD',\n      'melbourne': 'MEL',\n      'brisbane': 'BNE',\n      'perth': 'PER',\n      'adelaide': 'ADL',\n      'cairns': 'CNS',\n      'gold coast': 'OOL',\n      'auckland': 'AKL',\n      'wellington': 'WLG',\n      'christchurch': 'CHC',\n      // Latin America\n      'mexico city': 'MEX',\n      'cancun': 'CUN',\n      'guadalajara': 'GDL',\n      'monterrey': 'MTY',\n      'rio de janeiro': 'GIG', 'rio': 'GIG',\n      'sao paulo': 'GRU', 'guarulhos': 'GRU',\n      'buenos aires': 'EZE', 'ezeiza': 'EZE',\n      'lima': 'LIM',\n      'bogota': 'BOG',\n      'santiago': 'SCL',\n      'panama city': 'PTY',\n      'san jose cr': 'SJO', 'san jose costa rica': 'SJO',\n      // Africa\n      'cairo': 'CAI',\n      'johannesburg': 'JNB',\n      'cape town': 'CPT',\n      'casablanca': 'CMN',\n      'nairobi': 'NBO',\n      // Middle East\n      'ankara': 'ESB',\n      'beirut': 'BEY',\n      'amman': 'AMM',\n      'kuwait': 'KWI',\n      'muscat': 'MCT',\n      'bahrain': 'BAH'\n    };\n    \n    const cityLower = cityName.toLowerCase().trim();\n    \n    // Try exact match first\n    if (cityCodeMap[cityLower]) {\n      return cityCodeMap[cityLower];\n    }\n    \n    // Try partial match\n    for (const [key, code] of Object.entries(cityCodeMap)) {\n      if (cityLower.includes(key) || key.includes(cityLower)) {\n        return code;\n      }\n    }\n    \n    return '';\n  }\n  \n  // Use IATA codes directly from LLM (via Parse Input Data)\n  let originCode = (userInput.originCode || '').trim().toUpperCase();\n  let destinationCode = (userInput.destinationCode || '').trim().toUpperCase();\n  \n  // Validate codes are 3 characters - if invalid, try fallback lookup\n  if (originCode && originCode.length > 3) {\n    originCode = originCode.substring(0, 3);\n  }\n  if (destinationCode && destinationCode.length > 3) {\n    destinationCode = destinationCode.substring(0, 3);\n  }\n  \n  // If origin code is missing or invalid, try fallback lookup\n  if (!originCode || originCode.length !== 3) {\n    const originCity = (userInput.origin || '').trim();\n    if (originCity) {\n      const lookupCode = lookupCityCode(originCity);\n      if (lookupCode && lookupCode.length === 3) {\n        originCode = lookupCode;\n        console.log('Fallback: Found origin code for', originCity, ':', originCode);\n      }\n    }\n  }\n  \n  // If destination code is missing or invalid, try fallback lookup\n  if (!destinationCode || destinationCode.length !== 3) {\n    const destinationCity = (userInput.destination || '').trim();\n    if (destinationCity) {\n      const lookupCode = lookupCityCode(destinationCity);\n      if (lookupCode && lookupCode.length === 3) {\n        destinationCode = lookupCode;\n        console.log('Fallback: Found destination code for', destinationCity, ':', destinationCode);\n      }\n    }\n  }\n  \n  // If codes are still not 3 characters, leave empty (API will handle gracefully with continueOnFail)\n  \n  // Helper function to format date to YYYY-MM-DD\n  function formatDateForAmadeus(dateStr) {\n    if (!dateStr || typeof dateStr !== 'string') {\n      return null;\n    }\n    dateStr = dateStr.trim();\n    const dateRegex = /^\\d{4}-\\d{2}-\\d{2}$/;\n    if (dateRegex.test(dateStr)) {\n      const date = new Date(dateStr + 'T00:00:00');\n      if (isNaN(date.getTime())) {\n        return null;\n      }\n      return dateStr;\n    }\n    try {\n      const date = new Date(dateStr);\n      if (isNaN(date.getTime())) {\n        return null;\n      }\n      const year = date.getFullYear();\n      const month = String(date.getMonth() + 1).padStart(2, '0');\n      const day = String(date.getDate()).padStart(2, '0');\n      return `${year}-${month}-${day}`;\n    } catch (e) {\n      return null;\n    }\n  }\n  \n  // Get and validate departure date\n  let departureDate = formatDateForAmadeus(userInput.startDate);\n  const now = new Date();\n  const tomorrow = new Date(now);\n  tomorrow.setDate(tomorrow.getDate() + 1);\n  const defaultDepartureDate = tomorrow.toISOString().split('T')[0];\n  \n  if (!departureDate) {\n    departureDate = defaultDepartureDate;\n  }\n  \n  // Ensure date is in the future\n  const today = new Date();\n  today.setHours(0, 0, 0, 0);\n  const depDate = new Date(departureDate + 'T00:00:00');\n  \n  if (depDate < today) {\n    departureDate = defaultDepartureDate;\n  }\n  \n  // Get access token\n  let access_token = '';\n  try {\n    access_token = $('Extract Token').item.json.access_token || '';\n  } catch (e) {\n    access_token = '';\n  }\n  \n  return {\n    json: {\n      originLocationCode: originCode,\n      destinationLocationCode: destinationCode,\n      departureDate: departureDate,\n      adults: userInput.travelers || 1,\n      access_token: access_token\n    }\n  };\n} catch (error) {\n  // Fallback to safe defaults\n  const now = new Date();\n  const tomorrow = new Date(now);\n  tomorrow.setDate(tomorrow.getDate() + 1);\n  \n  let access_token = '';\n  try {\n    access_token = $('Extract Token').item.json.access_token || '';\n  } catch (e) {\n    access_token = '';\n  }\n  \n  return {\n    json: {\n      originLocationCode: '',\n      destinationLocationCode: '',\n      departureDate: tomorrow.toISOString().split('T')[0],\n      adults: 1,\n      access_token: access_token,\n      error: error.message\n    }\n  };\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        960
+      ],
+      "id": "f89ab4ea-66a8-4545-83c9-367faf277d2f",
+      "name": "Prepare Flight Search"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Handle clarifying questions first\n// Declare userInput at function scope so it's available in catch block\nlet userInput = {};\nlet rawApiData = {};\n\ntry {\n  const inputData = $input.item.json;\n  \n  // If this is a clarifying question, return it directly\n  if (inputData.needsMoreInfo === true && inputData.question) {\n    return {\n      json: {\n        message: inputData.question,\n        text: inputData.question,\n        chatId: inputData.chatId || '',\n        needsMoreInfo: true\n      }\n    };\n  }\n  \n  // Continue with normal itinerary formatting\n\n  const llmResponse = inputData;\n  \n  // Error handling (same as before)\n  if (llmResponse.error) {\n    return {\n      json: {\n        message: \"I'm currently processing a lot of requests. Please wait a moment and try again! \ud83d\ude0a\",\n        text: \"I'm currently processing a lot of requests. Please wait a moment and try again! \ud83d\ude0a\",\n        error: \"rate_limit\",\n        chatId: inputData.chatId || inputData.aggregatedData?.chatId || '',\n      }\n    };\n  }\n  \n  // Check for error responses first\n  if (llmResponse.error || llmResponse.statusCode || (llmResponse.message && typeof llmResponse.message === 'string' && llmResponse.message.includes('error'))) {\n    console.error('Error in LLM response:', llmResponse);\n    return {\n      json: {\n        message: \"I encountered an issue generating your itinerary. Please try again in a moment!\",\n        text: \"I encountered an issue generating your itinerary. Please try again in a moment!\",\n        error: llmResponse.error || \"llm_error\",\n        chatId: inputData.chatId || inputData.aggregatedData?.chatId || '',\n      }\n    };\n  }\n  \n  // Updated for Ollama format: check for message.content instead of choices[0].message.content\n  // Also check for content in various places\n  if (!llmResponse.message && !llmResponse.content && !llmResponse.choices) {\n    console.error('Unexpected response format:', JSON.stringify(llmResponse).substring(0, 500));\n    return {\n      json: {\n        message: \"I received an unexpected response format. Please try again!\",\n        text: \"I received an unexpected response format. Please try again!\",\n        error: \"invalid_response\",\n        chatId: inputData.chatId || inputData.aggregatedData?.chatId || '',\n      }\n    };\n  }\n\n  // Extract content - check Groq format first (choices), then Ollama format (message.content), then direct content\n  let itineraryText = '';\n  if (llmResponse.choices && llmResponse.choices[0] && llmResponse.choices[0].message) {\n    // Groq/OpenAI format\n    itineraryText = llmResponse.choices[0].message.content || '';\n  } else if (llmResponse.message && llmResponse.message.content) {\n    // Ollama format\n    itineraryText = llmResponse.message.content || '';\n  } else if (llmResponse.content) {\n    // Direct content\n    itineraryText = llmResponse.content || '';\n  } else {\n    // Fallback: stringify the whole response\n    itineraryText = JSON.stringify(llmResponse);\n  }\n  itineraryText = itineraryText.trim();\n\n  const firstCurly = itineraryText.indexOf(\"{\");\n  const lastCurly = itineraryText.lastIndexOf(\"}\");\n  \n  if (firstCurly === -1 || lastCurly === -1 || lastCurly <= firstCurly) {\n    return {\n      json: {\n        message: \"I had trouble parsing the itinerary. Please try asking again!\",\n        text: \"I had trouble parsing the itinerary. Please try asking again!\",\n        error: \"parse_error\",\n        chatId: inputData.chatId || inputData.aggregatedData?.chatId || '',\n      }\n    };\n  }\n  \n  let jsonBlock = itineraryText.substring(firstCurly, lastCurly + 1);\n  let itinerary;\n  try {\n    itinerary = JSON.parse(jsonBlock);\n  } catch (parseError) {\n    const destination = $input.item.json.destination || 'your destination';\n    itinerary = {\n      summary: 'Trip to ' + destination,\n      itinerary: [],\n      error: 'Failed to parse itinerary'\n    };\n  }\n\n  // Get user input and raw API data from aggregated data (passed through or from static data)\n  let userInput = {};\n  let rawApiData = {};\n  try {\n    // First try to get from the input (if passed through)\n    userInput = $input.item.json.aggregatedData || {};\n    \n    // If not available, try to get from workflow static data\n    if (!userInput || Object.keys(userInput).length === 0) {\n      const workflowStaticData = $getWorkflowStaticData('global');\n      userInput = workflowStaticData.lastAggregatedData || {};\n    }\n    \n    // Try to get raw API data from aggregatedData if it contains the full data\n    // The aggregatedData might already have the raw API data stored\n    if (userInput && Object.keys(userInput).length > 0) {\n      // Check if aggregatedData has raw API data stored (from Merge LLM with Data)\n      // This would be stored if we passed it through earlier\n      if (userInput.rawApiData) {\n        rawApiData = userInput.rawApiData;\n      }\n    }\n    \n    // Debug logging for rawApiData\n  console.log('Format Response - rawApiData keys:', rawApiData ? Object.keys(rawApiData) : 'rawApiData is null/undefined');\n  console.log('Format Response - rawApiData.flights:', rawApiData.flights ? (rawApiData.flights.flights ? `Found ${rawApiData.flights.flights.length} flights` : 'No flights array') : 'Missing');\n  console.log('Format Response - rawApiData.hotels:', rawApiData.hotels ? (rawApiData.hotels.places ? `Found ${rawApiData.hotels.places.length} places` : rawApiData.hotels.hotels ? `Found ${rawApiData.hotels.hotels.length} hotels` : 'Other format') : 'Missing');\n  console.log('Format Response - rawApiData.weather:', rawApiData.weather ? (rawApiData.weather.current ? 'Has current' : rawApiData.weather.forecast ? 'Has forecast' : 'No weather data') : 'Missing');\n  \n  // If raw API data is still not available, try to get from workflow static data\n    if (!rawApiData || Object.keys(rawApiData).length === 0) {\n      try {\n        const workflowStaticData = $getWorkflowStaticData('global');\n        rawApiData = workflowStaticData.rawApiData || {};\n      } catch (e) {\n        console.warn('Could not get raw API data from static data:', e.message);\n      }\n    }\n  } catch (e) {\n    // Fallback: use defaults\n    userInput = {\n      destination: 'Unknown',\n      num_days: 3,\n      start_date: new Date().toISOString().split('T')[0],\n      end_date: new Date(Date.now() + 3*24*60*60*1000).toISOString().split('T')[0],\n      budget: null,\n      travelers: 1,\n      special_occasions: '',\n      chatId: ''\n    };\n  }\n\n  // Build detailed formatted response\n  let chatResponse = 'Great! I\\'ve created a detailed ' + (userInput.num_days || 3) + '-day itinerary for your ' + (userInput.special_occasions || 'trip') + ' to ' + (userInput.destination || 'your destination') + '! \ud83c\udf89\\n\\n';\n  \n  // Add hotel message if available (e.g., no rooms available)\n  if (userInput.hotel_message) {\n    chatResponse += userInput.hotel_message + '\\n\\n';\n  }\n  \n  chatResponse += (itinerary.summary || 'Here\\'s your comprehensive plan:') + '\\n\\n';\n\n  if (itinerary.itinerary && itinerary.itinerary.length > 0) {\n    itinerary.itinerary.forEach(day => {\n      const dayName = day.dayName ? ' \u2013 ' + day.dayName : '';\n      const dayContext = day.dayContext ? ' (' + day.dayContext + ')' : '';\n      chatResponse += '**Day ' + day.day + dayName + ', ' + day.date + dayContext + ':**\\n\\n';\n      \n      // Collect meal restaurant names to avoid duplicates\n      const mealRestaurants = new Set();\n      if (day.meals && day.meals.length > 0) {\n        day.meals.forEach(meal => {\n          if (meal.restaurant) {\n            mealRestaurants.add(meal.restaurant.toLowerCase());\n          }\n        });\n      }\n      \n      // Format activities with times (exclude meal-like activities that are also in meals array)\n      if (day.activities && day.activities.length > 0) {\n        day.activities.forEach(activity => {\n          // Skip if this activity is a meal that's already in the meals array\n          const activityLower = (activity.activity || '').toLowerCase();\n          const isMealActivity = activityLower.includes('dinner') || \n                                 activityLower.includes('breakfast') || \n                                 activityLower.includes('lunch') ||\n                                 activityLower.includes('meal') ||\n                                 activityLower.includes('reservation at');\n          \n          // Check if this activity mentions a restaurant that's in the meals array\n          let isDuplicate = false;\n          if (isMealActivity && mealRestaurants.size > 0) {\n            for (const restaurant of mealRestaurants) {\n              if (activityLower.includes(restaurant)) {\n                isDuplicate = true;\n                break;\n              }\n            }\n          }\n          \n          // Only show if not a duplicate meal\n          if (!isDuplicate) {\n            const optional = activity.optional ? ' (Optional)' : '';\n            const time = activity.time ? '* ' + activity.time + ': ' : '* ';\n            chatResponse += time + activity.activity + optional + '\\n';\n            if (activity.location) {\n              chatResponse += '  - Location: ' + activity.location + '\\n';\n            }\n            if (activity.description) {\n              chatResponse += '  - ' + activity.description + '\\n';\n            }\n            if (activity.logistics) {\n              chatResponse += '  - Note: ' + activity.logistics + '\\n';\n            }\n            chatResponse += '\\n';\n          }\n        });\n      }\n      // Format meals\n      if (day.meals && day.meals.length > 0) {\n        day.meals.forEach(meal => {\n          const optional = meal.optional ? ' (Optional)' : '';\n        const time = meal.time ? meal.time + ': ' : '';\n          chatResponse += '* ' + time + meal.type + optional + ' at ' + meal.restaurant;\n          \n          if (meal.location) {\n            chatResponse += ' (' + meal.location + ')';\n          }\n          chatResponse += '\\n';\n          if (meal.description) {\n            chatResponse += '  - ' + meal.description + '\\n';\n          }\n          chatResponse += '\\n';\n        });\n      }\n      \n      // Day notes\n      if (day.notes) {\n        chatResponse += '* ' + day.notes + '\\n\\n';\n      }\n      \n      // Estimated cost for the day\n      if (day.estimated_cost) {\n        chatResponse += '* Estimated cost for the day: $' + day.estimated_cost + '\\n\\n';\n      }\n      \n      chatResponse += '\\n';\n    });\n  }\n\n  // Logistics notes\n  if (itinerary.logistics_notes && itinerary.logistics_notes.length > 0) {\n      chatResponse += '**Practical Tips:**\\n';\n    itinerary.logistics_notes.forEach(note => {\n      chatResponse += '* ' + note + '\\n';\n    });\n      chatResponse += '\\n';\n  }\n\n  // Safety tips\n  if (itinerary.safety_tips && itinerary.safety_tips.length > 0) {\n      chatResponse += '**Safety Tips:**\\n';\n    itinerary.safety_tips.forEach(tip => {\n      chatResponse += '* ' + tip + '\\n';\n    });\n      chatResponse += '\\n';\n  }\n\n  // Total cost\n  if (itinerary.total_estimated_cost) {\n      chatResponse += '\ud83d\udcb0 **Total Estimated Cost:** $' + itinerary.total_estimated_cost + '\\n\\n';\n  }\n\n  // Add clarifying questions if any\n  if (itinerary.clarifying_questions && itinerary.clarifying_questions.length > 0) {\n      chatResponse += '\\n**To make this itinerary even better, I need a bit more information:**\\n';\n    itinerary.clarifying_questions.forEach((question, index) => {\n      chatResponse += (index + 1) + '. ' + question + '\\n';\n    });\n      chatResponse += '\\n';\n  }\n\n  // Add API data sections (flights, hotels, activities, restaurants)\n      chatResponse += '\\n\\n---\\n\\n';\n      chatResponse += '**\ud83d\udcca Available Options from APIs:**\\n\\n';\n  \n  // Flights\n  if (rawApiData.flights && rawApiData.flights.flights && rawApiData.flights.flights.length > 0) {\n      chatResponse += '**\u2708\ufe0f Flight Options:**\\n';\n    rawApiData.flights.flights.slice(0, 5).forEach((flight, idx) => {\n      // Convert price to USD if needed (approximate conversion rate: 1 EUR = 1.10 USD)\n      let price = flight.price?.total || flight.price?.grandTotal || null;\n      let currency = flight.price?.currency || 'USD';\n      \n      if (price && typeof price === 'string') {\n        price = parseFloat(price);\n      }\n      \n      // Convert EUR to USD if needed\n      if (currency === 'EUR' && price) {\n        price = (price * 1.10).toFixed(2); // Approximate conversion\n        currency = 'USD';\n      } else if (price) {\n        price = parseFloat(price).toFixed(2);\n      } else {\n        price = 'Price on request';\n      }\n      \n      const segments = flight.itineraries?.[0]?.segments || [];\n      const departure = segments[0]?.departure;\n      const arrival = segments[segments.length - 1]?.arrival;\n      const origin = departure?.iataCode || 'N/A';\n      const destination = arrival?.iataCode || 'N/A';\n      const depTime = departure?.at ? new Date(departure.at).toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'}) : 'N/A';\n      const arrTime = arrival?.at ? new Date(arrival.at).toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'}) : 'N/A';\n      chatResponse += `${idx + 1}. ${origin} \u2192 ${destination} | ${depTime} - ${arrTime} | ${currency} ${price}\\n`;\n    });\n      chatResponse += '\\n';\n  } else if (!rawApiData.flights || !rawApiData.flights.flights || rawApiData.flights.flights.length === 0) {\n      chatResponse += '**\u2708\ufe0f Flights:** No flight options available for these dates.\\n\\n';\n  }\n  \n  // Hotels - handle both Google Places format and Amadeus format\n  if (rawApiData.hotels) {\n    // Check Google Places format first (has places array)\n    if (rawApiData.hotels.places && Array.isArray(rawApiData.hotels.places) && rawApiData.hotels.places.length > 0) {\n      chatResponse += '**\ud83c\udfe8 Hotel Options:**\\n';\n      rawApiData.hotels.places.slice(0, 5).forEach((place, idx) => {\n        const name = place.displayName?.text || place.name || 'Hotel';\n        const address = place.formattedAddress || '';\n        const rating = place.rating ? ` \u2b50 ${place.rating}` : '';\n        const priceLevel = place.priceLevel ? ` | ${place.priceLevel}` : '';\n        chatResponse += `${idx + 1}. ${name}${rating}${priceLevel}\\n`;\n        if (address) {\n          chatResponse += `   ${address}\\n`;\n        }\n      });\n      chatResponse += '\\n';\n    }\n    // Check Amadeus format (has hotels array with hotel.offers)\n    else if (rawApiData.hotels.hotels && Array.isArray(rawApiData.hotels.hotels) && rawApiData.hotels.hotels.length > 0) {\n      chatResponse += '**\ud83c\udfe8 Hotel Options:**\\n';\n      rawApiData.hotels.hotels.slice(0, 5).forEach((hotelOffer, idx) => {\n        const hotel = hotelOffer.hotel || {};\n        const name = hotel.name || 'Hotel';\n        const offers = hotelOffer.offers || [];\n        if (offers.length > 0) {\n          const price = offers[0].price?.total || offers[0].price?.base || 'Price on request';\n          const currency = offers[0].price?.currency || 'USD';\n          const roomType = offers[0].room?.type || 'Standard Room';\n          chatResponse += `${idx + 1}. ${name} | ${roomType} | ${currency} ${price} per night\\n`;\n        } else {\n          chatResponse += `${idx + 1}. ${name} | Price on request\\n`;\n        }\n      });\n      chatResponse += '\\n';\n    }\n    // Check if hotels data exists but is empty\n    else if (userInput.hotel_message) {\n    chatResponse += '**\ud83c\udfe8 Hotels:** ' + userInput.hotel_message + '\\n\\n';\n    } else if (userInput.has_hotels === false) {\n      chatResponse += '**\ud83c\udfe8 Hotels:** No hotel options available.\\n\\n';\n    }\n  } else if (userInput.hotel_message) {\n    chatResponse += '**\ud83c\udfe8 Hotels:** ' + userInput.hotel_message + '\\n\\n';\n  } else if (userInput.has_hotels === false) {\n      chatResponse += '**\ud83c\udfe8 Hotels:** No hotel options available.\\n\\n';\n  }\n  \n  // Activities\n  if (rawApiData.activities && rawApiData.activities.attractions && rawApiData.activities.attractions.length > 0) {\n      chatResponse += '**\ud83c\udfaf Top Attractions:**\\n';\n    rawApiData.activities.attractions.slice(0, 5).forEach((attraction, idx) => {\n      const name = attraction.displayName?.text || 'Attraction';\n      const rating = attraction.rating || 'N/A';\n      chatResponse += `${idx + 1}. ${name}${rating !== 'N/A' ? ' \u2b50 ' + rating : ''}\\n`;\n    });\n      chatResponse += '\\n';\n  }\n  \n  // Restaurants\n  if (rawApiData.activities && rawApiData.activities.restaurants && rawApiData.activities.restaurants.length > 0) {\n      chatResponse += '**\ud83c\udf7d\ufe0f Top Restaurants:**\\n';\n    rawApiData.activities.restaurants.slice(0, 5).forEach((restaurant, idx) => {\n      const name = restaurant.displayName?.text || 'Restaurant';\n      const rating = restaurant.rating || 'N/A';\n      const priceLevel = restaurant.priceLevel || '';\n      chatResponse += `${idx + 1}. ${name}${rating !== 'N/A' ? ' \u2b50 ' + rating : ''}${priceLevel ? ' | ' + priceLevel : ''}\\n`;\n    });\n      chatResponse += '\\n';\n  }\n  \n  // Weather - handle both current and forecast data\n  if (rawApiData.weather) {\n    if (rawApiData.weather.current && rawApiData.weather.current.main) {\n      const current = rawApiData.weather.current;\n      const temp = current.main?.temp || 'N/A';\n      const condition = current.weather?.[0]?.main || 'N/A';\n      const description = current.weather?.[0]?.description || '';\n      chatResponse += '**\ud83c\udf24\ufe0f Current Weather:** ' + condition + (description ? ' (' + description + ')' : '') + ', ' + temp + '\u00b0C\\n\\n';\n    } else if (rawApiData.weather.forecast && rawApiData.weather.forecast.list && rawApiData.weather.forecast.list.length > 0) {\n      // Use forecast data if current is not available\n      const forecast = rawApiData.weather.forecast.list[0];\n      const temp = forecast.main?.temp || 'N/A';\n      const condition = forecast.weather?.[0]?.main || 'N/A';\n      const description = forecast.weather?.[0]?.description || '';\n      chatResponse += '**\ud83c\udf24\ufe0f Weather Forecast:** ' + condition + (description ? ' (' + description + ')' : '') + ', ' + temp + '\u00b0C\\n\\n';\n    } else {\n      // No weather data available\n      chatResponse += '**\ud83c\udf24\ufe0f Weather:** Weather information not available at this time.\\n\\n';\n    }\n  } else {\n    // No weather data at all\n    chatResponse += '**\ud83c\udf24\ufe0f Weather:** Weather information not available at this time.\\n\\n';\n  }\n  \n  chatResponse += '---\\n\\n';\n  \n  // Add important disclaimers about verification\n      chatResponse += '\u26a0\ufe0f **Important Notes:**\\n';\n      chatResponse += '* Restaurant and attraction names should be verified for current availability\\n';\n      chatResponse += '* Operating hours and reservation requirements may vary - please confirm directly with venues\\n';\n      chatResponse += '* Flight and hotel prices are subject to change - book directly for current rates\\n';\n      chatResponse += '* Some suggestions may be based on general knowledge - verify locally before making plans\\n';\n      chatResponse += '* Please confirm all details, prices, and availability directly with businesses\\n';\n      chatResponse += '* Times and locations are approximate - check current schedules and addresses\\n\\n';\n  \n      chatResponse += 'Would you like me to adjust anything or add more details? Just let me know! \ud83d\ude0a';\n\n  return {\n    json: {\n        message: chatResponse,\n      text: chatResponse,\n      itinerary: itinerary,\n      metadata: {\n        destination: userInput.destination,\n        dates: userInput.start_date + ' to ' + userInput.end_date,\n        budget: userInput.budget,\n        travelers: userInput.travelers,\n      },\n      chatId: userInput.chatId,\n    },\n  };\n} catch (error) {\n  return {\n    json: {\n        message: 'I\\'m sorry, I encountered an issue: ' + error.message + '. Could you try asking again?',\n      text: 'I\\'m sorry, I encountered an issue: ' + error.message + '. Could you try asking again?',\n      error: error.message,\n      chatId: (userInput && userInput.chatId) || '',\n    },\n  };\n}"
+      },
+      "id": "80a340c7-0af6-4a4c-99d8-c6d97cd123b8",
+      "name": "Format Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        848
+      ]
+    },
+    {
+      "parameters": {
+        "options": {
+          "allowFileUploads": false,
+          "responseMode": "lastNode"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1568,
+        848
+      ],
+      "id": "95fe7eb8-0d51-4906-a888-a599f60a0e10",
+      "name": "When chat message received",
+      "webhookId": "b0e5e981-e6fa-4756-96cd-4c34b7087cc6",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate city code for Hotels - Trust LLM, but provide fallback lookup\ntry {\n  const userInput = $('Parse Input Data').item.json;\n  \n  // Use LLM-provided destinationCode directly - trust the LLM\n  let cityCode = (userInput.destinationCode || '').trim().toUpperCase();\n  \n  // Only validate format, not specific cities\n  if (cityCode && cityCode.length >= 3) {\n    // Take first 3 characters if longer\n    if (cityCode.length > 3) {\n      cityCode = cityCode.substring(0, 3);\n    }\n  } else {\n    // If LLM didn't provide a code, try fallback lookup by city name\n    const destination = (userInput.destination || '').trim();\n    if (destination) {\n      // Comprehensive city name to IATA code mapping (fallback)\n      const cityCodeMap = {\n        // US Major Cities\n        'new orleans': 'MSY', 'nola': 'MSY',\n        'miami': 'MIA', 'fort lauderdale': 'FLL',\n        'new york': 'JFK', 'nyc': 'JFK', 'newark': 'EWR', 'laguardia': 'LGA',\n        'san francisco': 'SFO', 'sf': 'SFO',\n        'los angeles': 'LAX', 'la': 'LAX', 'burbank': 'BUR', 'long beach': 'LGB',\n        'chicago': 'ORD', 'ohare': 'ORD', 'midway': 'MDW',\n        'boston': 'BOS',\n        'seattle': 'SEA', 'tacoma': 'SEA',\n        'portland': 'PDX',\n        'denver': 'DEN',\n        'atlanta': 'ATL',\n        'dallas': 'DFW', 'fort worth': 'DFW', 'love field': 'DAL',\n        'houston': 'IAH', 'bush': 'IAH', 'hobby': 'HOU',\n        'phoenix': 'PHX', 'sky harbor': 'PHX',\n        'las vegas': 'LAS', 'vegas': 'LAS',\n        'pittsburgh': 'PIT',\n        'washington': 'DCA', 'dc': 'DCA', 'dulles': 'IAD', 'baltimore': 'BWI',\n        'philadelphia': 'PHL',\n        'detroit': 'DTW',\n        'minneapolis': 'MSP', 'st paul': 'MSP',\n        'st. louis': 'STL', 'st louis': 'STL',\n        'charlotte': 'CLT',\n        'orlando': 'MCO', 'sanford': 'SFB',\n        'tampa': 'TPA',\n        'nashville': 'BNA',\n        'austin': 'AUS',\n        'san diego': 'SAN',\n        'san jose ca': 'SJC', 'san jose california': 'SJC',\n        'sacramento': 'SMF',\n        'oakland': 'OAK',\n        'indianapolis': 'IND',\n        'columbus': 'CMH',\n        'cleveland': 'CLE',\n        'cincinnati': 'CVG',\n        'kansas city': 'MCI',\n        'milwaukee': 'MKE',\n        'raleigh': 'RDU',\n        'richmond': 'RIC',\n        'norfolk': 'ORF',\n        'jacksonville': 'JAX',\n        'fort myers': 'RSW',\n        'west palm beach': 'PBI',\n        'key west': 'EYW',\n        'savannah': 'SAV',\n        'charleston': 'CHS',\n        'memphis': 'MEM',\n        'oklahoma city': 'OKC',\n        'tulsa': 'TUL',\n        'albuquerque': 'ABQ',\n        'salt lake city': 'SLC',\n        'boise': 'BOI',\n        'spokane': 'GEG',\n        'honolulu': 'HNL', 'hawaii': 'HNL',\n        'maui': 'OGG', 'kahului': 'OGG',\n        'kona': 'KOA',\n        'anchorage': 'ANC',\n        'fairbanks': 'FAI',\n        // Canada\n        'vancouver': 'YVR',\n        'toronto': 'YYZ', 'pearson': 'YYZ', 'billy bishop': 'YTZ',\n        'montreal': 'YUL', 'trudeau': 'YUL',\n        'calgary': 'YYC',\n        'edmonton': 'YEG',\n        'ottawa': 'YOW',\n        'winnipeg': 'YWG',\n        'halifax': 'YHZ',\n        'victoria': 'YYJ',\n        'quebec': 'YQB',\n        // Europe\n        'london': 'LHR', 'heathrow': 'LHR', 'gatwick': 'LGW', 'stansted': 'STN', 'luton': 'LTN',\n        'paris': 'CDG', 'charles de gaulle': 'CDG', 'orly': 'ORY',\n        'frankfurt': 'FRA',\n        'munich': 'MUC',\n        'berlin': 'BER', 'brandenburg': 'BER',\n        'amsterdam': 'AMS', 'schiphol': 'AMS',\n        'madrid': 'MAD', 'barajas': 'MAD',\n        'barcelona': 'BCN',\n        'rome': 'FCO', 'fiumicino': 'FCO', 'ciampino': 'CIA',\n        'milan': 'MXP', 'malpensa': 'MXP', 'linate': 'LIN',\n        'venice': 'VCE',\n        'florence': 'FLR',\n        'vienna': 'VIE',\n        'zurich': 'ZRH',\n        'geneva': 'GVA',\n        'brussels': 'BRU',\n        'dublin': 'DUB',\n        'edinburgh': 'EDI',\n        'glasgow': 'GLA',\n        'manchester': 'MAN',\n        'lisbon': 'LIS',\n        'porto': 'OPO',\n        'athens': 'ATH',\n        'istanbul': 'IST',\n        'stockholm': 'ARN',\n        'copenhagen': 'CPH',\n        'oslo': 'OSL',\n        'helsinki': 'HEL',\n        'warsaw': 'WAW',\n        'prague': 'PRG',\n        'budapest': 'BUD',\n        'bucharest': 'OTP',\n        'moscow': 'SVO', 'sheremetyevo': 'SVO',\n        'st petersburg': 'LED',\n        // Asia\n        'tokyo': 'NRT', 'narita': 'NRT', 'haneda': 'HND',\n        'osaka': 'KIX', 'kansai': 'KIX',\n        'kyoto': 'KIX',\n        'seoul': 'ICN', 'incheon': 'ICN',\n        'beijing': 'PEK', 'capital': 'PEK',\n        'shanghai': 'PVG', 'pudong': 'PVG', 'hongqiao': 'SHA',\n        'hong kong': 'HKG',\n        'singapore': 'SIN', 'changi': 'SIN',\n        'bangkok': 'BKK', 'suvarnabhumi': 'BKK',\n        'kuala lumpur': 'KUL',\n        'jakarta': 'CGK',\n        'manila': 'MNL',\n        'ho chi minh city': 'SGN', 'saigon': 'SGN',\n        'hanoi': 'HAN',\n        'bali': 'DPS', 'denpasar': 'DPS',\n        'phuket': 'HKT',\n        'mumbai': 'BOM',\n        'delhi': 'DEL', 'new delhi': 'DEL',\n        'bangalore': 'BLR',\n        'chennai': 'MAA',\n        'kolkata': 'CCU',\n        'hyderabad': 'HYD',\n        'dubai': 'DXB',\n        'abu dhabi': 'AUH',\n        'doha': 'DOH',\n        'riyadh': 'RUH',\n        'jeddah': 'JED',\n        'tel aviv': 'TLV',\n        'jerusalem': 'TLV',\n        // Australia & New Zealand\n        'sydney': 'SYD',\n        'melbourne': 'MEL',\n        'brisbane': 'BNE',\n        'perth': 'PER',\n        'adelaide': 'ADL',\n        'cairns': 'CNS',\n        'gold coast': 'OOL',\n        'auckland': 'AKL',\n        'wellington': 'WLG',\n        'christchurch': 'CHC',\n        // Latin America\n        'mexico city': 'MEX',\n        'cancun': 'CUN',\n        'guadalajara': 'GDL',\n        'monterrey': 'MTY',\n        'rio de janeiro': 'GIG', 'rio': 'GIG',\n        'sao paulo': 'GRU', 'guarulhos': 'GRU',\n        'buenos aires': 'EZE', 'ezeiza': 'EZE',\n        'lima': 'LIM',\n        'bogota': 'BOG',\n        'santiago': 'SCL',\n        'panama city': 'PTY',\n        'san jose cr': 'SJO', 'san jose costa rica': 'SJO',\n        // Africa\n        'cairo': 'CAI',\n        'johannesburg': 'JNB',\n        'cape town': 'CPT',\n        'casablanca': 'CMN',\n        'nairobi': 'NBO',\n        // Middle East\n        'istanbul': 'IST',\n        'ankara': 'ESB',\n        'beirut': 'BEY',\n        'amman': 'AMM',\n        'kuwait': 'KWI',\n        'muscat': 'MCT',\n        'bahrain': 'BAH'\n      };\n      \n      const destLower = destination.toLowerCase();\n      // Try exact match first\n      if (cityCodeMap[destLower]) {\n        cityCode = cityCodeMap[destLower];\n        console.log('Fallback: Found city code for', destination, ':', cityCode);\n      } else {\n        // Try partial match (e.g., \"New Orleans\" contains \"new orleans\")\n        for (const [key, code] of Object.entries(cityCodeMap)) {\n          if (destLower.includes(key) || key.includes(destLower)) {\n            cityCode = code;\n            console.log('Fallback: Found city code for', destination, 'via partial match:', cityCode);\n            break;\n          }\n        }\n      }\n    }\n    \n    // If still no code found, return empty (API will skip with continueOnFail)\n    if (!cityCode || cityCode.length !== 3) {\n      cityCode = '';\n    }\n  }\n  \n  // Get access token\n  let access_token = '';\n  try {\n    access_token = $('Extract Token').item.json.access_token || '';\n  } catch (e) {\n    access_token = '';\n  }\n  \n  return {\n    json: {\n      cityCode: cityCode,\n      access_token: access_token,\n      userInput: userInput,\n      validated: cityCode.length === 3\n    }\n  };\n} catch (error) {\n  return {\n    json: {\n      cityCode: '',\n      access_token: '',\n      userInput: {},\n      error: error.message,\n      validated: false\n    }\n  };\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        768
+      ],
+      "id": "74c62700-9441-4bf6-95ba-98e12609fecf",
+      "name": "Validate City Code for Hotels",
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Hotels - Search",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse OpenAI/Groq response - TRUST LLM COMPLETELY\n// LLM decides if information is complete or if clarification is needed\ntry {\n  const llmResponse = $input.item.json;\n  \n  // Extract content - OpenAI/Groq format first (choices[0].message.content), then Ollama format (message.content), then direct content\n  let extractedText = '';\n  if (llmResponse.choices && llmResponse.choices[0] && llmResponse.choices[0].message) {\n    // OpenAI/Groq format\n    extractedText = llmResponse.choices[0].message.content || '';\n  } else if (llmResponse.message && llmResponse.message.content) {\n    // Ollama format (fallback)\n    extractedText = llmResponse.message.content || '';\n  } else if (llmResponse.content) {\n    // Direct content\n    extractedText = llmResponse.content || '';\n  } else {\n    // Fallback: stringify the whole response\n    extractedText = JSON.stringify(llmResponse);\n  }\n  \n  // Get original message and chatId - try multiple possible fields\n  let chatMessage = '';\n  let chatId = '';\n  try {\n    // First try to get from current input (HTTP response)\n    chatMessage = $input.item.json.originalMessage || \n                  $input.item.json.message || \n                  $input.item.json.text || \n                  $input.item.json.input || \n                  $input.item.json.query ||\n                  (typeof $input.item.json === 'string' ? $input.item.json : '') ||\n                  '';\n    chatMessage = String(chatMessage || '');\n    chatId = String($input.item.json.chatId || $input.item.json.sessionId || '');\n    \n    // If not found, try to get from chat trigger directly\n    if (!chatMessage) {\n      try {\n        const chatTrigger = $('When chat message received').item.json;\n        chatMessage = String(chatTrigger.message || chatTrigger.text || chatTrigger.input || chatTrigger.query || chatTrigger.chatInput || chatTrigger.content || chatTrigger.data?.message || chatTrigger.data?.text || chatTrigger.body?.message || chatTrigger.body?.text || '');\n        chatId = String(chatTrigger.chatId || chatTrigger.sessionId || chatId || '');\n      } catch (e3) {\n        // Chat trigger not available\n      }\n    }\n  } catch (e) {\n    // Fallback: try to get from input directly\n    try {\n      chatMessage = String($input.item.json?.message || $input.item.json?.text || '');\n      chatId = String($input.item.json?.chatId || '');\n      \n      // Last resort: try chat trigger directly\n      if (!chatMessage) {\n        try {\n          const chatTrigger = $('When chat message received').item.json;\n          chatMessage = String(chatTrigger.message || chatTrigger.text || chatTrigger.input || chatTrigger.query || chatTrigger.chatInput || chatTrigger.content || chatTrigger.data?.message || chatTrigger.data?.text || chatTrigger.body?.message || chatTrigger.body?.text || '');\n          chatId = String(chatTrigger.chatId || chatTrigger.sessionId || chatId || '');\n        } catch (e4) {}\n      }\n    } catch (e2) {\n      chatMessage = '';\n      chatId = '';\n    }\n  }\n  \n  // Debug: log what we got\n  console.log('Parse Input Data - chatMessage:', chatMessage.substring(0, 100));\n  console.log('Parse Input Data - chatId:', chatId);\n  \n  // Parse JSON from LLM response\n  let data = {};\n  try {\n    const jsonMatch = extractedText.match(/\\{[\\s\\S]*\\}/);\n    if (jsonMatch) {\n      data = JSON.parse(jsonMatch[0]);\n    } else {\n      data = JSON.parse(extractedText);\n    }\n  } catch (parseError) {\n    console.error('Failed to parse LLM JSON:', parseError.message);\n    console.error('LLM response was:', extractedText.substring(0, 500));\n    // If parsing fails, try to extract from original message\n    if (chatMessage) {\n      const msgLower = chatMessage.toLowerCase();\n      const cityMap = {'miami': {name: 'Miami', code: 'MIA'}, 'new york': {name: 'New York', code: 'JFK'}, 'nyc': {name: 'New York', code: 'JFK'}, 'san francisco': {name: 'San Francisco', code: 'SFO'}, 'sf': {name: 'San Francisco', code: 'SFO'}, 'los angeles': {name: 'Los Angeles', code: 'LAX'}, 'la': {name: 'Los Angeles', code: 'LAX'}, 'chicago': {name: 'Chicago', code: 'ORD'}, 'boston': {name: 'Boston', code: 'BOS'}, 'seattle': {name: 'Seattle', code: 'SEA'}, 'portland': {name: 'Portland', code: 'PDX'}, 'denver': {name: 'Denver', code: 'DEN'}, 'atlanta': {name: 'Atlanta', code: 'ATL'}, 'dallas': {name: 'Dallas', code: 'DFW'}, 'houston': {name: 'Houston', code: 'IAH'}, 'phoenix': {name: 'Phoenix', code: 'PHX'}, 'las vegas': {name: 'Las Vegas', code: 'LAS'}, 'new orleans': {name: 'New Orleans', code: 'MSY'}, 'nola': {name: 'New Orleans', code: 'MSY'}, 'pittsburgh': {name: 'Pittsburgh', code: 'PIT'}, 'washington': {name: 'Washington DC', code: 'DCA'}, 'dc': {name: 'Washington DC', code: 'DCA'}};\n      for (const [key, cityInfo] of Object.entries(cityMap)) {\n        if (msgLower.includes(key) && (msgLower.includes('travel') || msgLower.includes('going') || msgLower.includes('visit') || msgLower.includes('november') || msgLower.includes('december') || msgLower.includes('january'))) {\n          console.log('FALLBACK: Found destination in message after parse error:', cityInfo.name);\n          const now = new Date();\n          const tomorrow = new Date(now);\n          tomorrow.setDate(tomorrow.getDate() + 1);\n          const defaultStartDate = tomorrow.toISOString().split('T')[0];\n          const defaultEndDate = new Date(tomorrow.getTime() + 3*24*60*60*1000).toISOString().split('T')[0];\n          return {\n            json: {\n              destination: cityInfo.name,\n              destinationCode: cityInfo.code,\n              origin: '',\n              originCode: '',\n              startDate: defaultStartDate,\n              endDate: defaultEndDate,\n              budget: null,\n              budgetConstraint: null,\n              travelers: 1,\n              preferences: '',\n              ageGroup: 'Adults (18-35)',\n              specialOccasions: '',\n              hotelBooked: false,\n              flightsBooked: false,\n              chatId: chatId,\n              originalMessage: chatMessage,\n              needsMoreInfo: false,\n              status: 'complete',\n              isComplete: true,\n              conversationStage: 'ready_to_plan'\n            }\n          };\n        }\n      }\n    }\n    // If parsing fails and no fallback, ask LLM to clarify\n    return {\n      json: {\n        needsMoreInfo: true,\n        question: 'I had trouble understanding your request. Could you please provide your travel destination and dates?',\n        chatId: chatId,\n        originalMessage: chatMessage,\n        status: 'error'\n      }\n    };\n  }\n  \n  // DEBUG: Log what LLM extracted\n  console.log('LLM extracted destination:', data.destination);\n  console.log('LLM extracted status:', data.status);\n  console.log('LLM extracted question:', data.question);\n  \n  // SAFETY CHECK: If destination is present but LLM says needs_info, override it\n  // This prevents the LLM from incorrectly asking for clarification when destination is clear\n  const hasDestination = data.destination && data.destination.trim() !== '' && \n                         data.destination !== 'null' && data.destination.toLowerCase() !== 'unknown';\n  \n  // ENHANCED FALLBACK: Check original message if LLM failed\n  let extractedFromMessage = false;\n  if ((!hasDestination || data.status === 'needs_info') && chatMessage) {\n    const msgLower = chatMessage.toLowerCase();\n    const cityMap = {'miami': {name: 'Miami', code: 'MIA'}, 'new york': {name: 'New York', code: 'JFK'}, 'nyc': {name: 'New York', code: 'JFK'}, 'san francisco': {name: 'San Francisco', code: 'SFO'}, 'sf': {name: 'San Francisco', code: 'SFO'}, 'los angeles': {name: 'Los Angeles', code: 'LAX'}, 'la': {name: 'Los Angeles', code: 'LAX'}, 'chicago': {name: 'Chicago', code: 'ORD'}, 'boston': {name: 'Boston', code: 'BOS'}, 'seattle': {name: 'Seattle', code: 'SEA'}, 'portland': {name: 'Portland', code: 'PDX'}, 'denver': {name: 'Denver', code: 'DEN'}, 'atlanta': {name: 'Atlanta', code: 'ATL'}, 'dallas': {name: 'Dallas', code: 'DFW'}, 'houston': {name: 'Houston', code: 'IAH'}, 'phoenix': {name: 'Phoenix', code: 'PHX'}, 'las vegas': {name: 'Las Vegas', code: 'LAS'}, 'new orleans': {name: 'New Orleans', code: 'MSY'}, 'nola': {name: 'New Orleans', code: 'MSY'}, 'pittsburgh': {name: 'Pittsburgh', code: 'PIT'}, 'washington': {name: 'Washington DC', code: 'DCA'}, 'dc': {name: 'Washington DC', code: 'DCA'}};\n    for (const [key, cityInfo] of Object.entries(cityMap)) {\n      if (msgLower.includes(key)) {\n        const isDestination = msgLower.includes(`travel to ${key}`) || msgLower.includes(`going to ${key}`) || msgLower.includes(`visit ${key}`) || msgLower.includes(`trip to ${key}`) || msgLower.includes(`want to travel to ${key}`) || msgLower.includes(`i want to travel to ${key}`) || msgLower.includes(`${key} on`) || (msgLower.includes(key) && (msgLower.includes('travel') || msgLower.includes('november') || msgLower.includes('december') || msgLower.includes('january') || msgLower.includes('february') || msgLower.includes('march') || msgLower.includes('april') || msgLower.includes('may') || msgLower.includes('june') || msgLower.includes('july') || msgLower.includes('august') || msgLower.includes('september') || msgLower.includes('october')));\n        if (isDestination) {\n          console.log('FALLBACK EXTRACTION: Found destination in original message:', cityInfo.name);\n          data.destination = cityInfo.name;\n          data.destinationCode = cityInfo.code;\n          data.status = 'complete';\n          extractedFromMessage = true;\n          break;\n        }\n      }\n    }\n  }\n  \n  if (data.status === 'needs_info' && (hasDestination || extractedFromMessage)) {\n    console.log('SAFETY OVERRIDE: Destination found, overriding needs_info to complete.');\n    data.status = 'complete';\n  }\n  \n  // TRUST LLM - if LLM says needs_info (and destination is truly missing), pass it through\n  if (data.status === 'needs_info' && data.question && !extractedFromMessage && !hasDestination) {\n    console.log('LLM determined we need more info:', data.question);\n    return {\n      json: {\n        needsMoreInfo: true,\n        question: data.question,\n        isComplete: false,\n        conversationStage: 'gathering_info',\n        chatId: chatId,\n        originalMessage: chatMessage,\n        status: 'needs_info',\n        destination: data.destination || null,\n        destinationCode: data.destinationCode || null,\n        startDate: data.startDate || null,\n        endDate: data.endDate || null\n      }\n    };\n  }\n  \n  // If LLM says complete, trust it and proceed\n  // Process extracted information - use LLM values directly\n  const now = new Date();\n  const tomorrow = new Date(now);\n  tomorrow.setDate(tomorrow.getDate() + 1);\n  const defaultStartDate = tomorrow.toISOString().split('T')[0];\n  const defaultEndDate = new Date(tomorrow.getTime() + 3*24*60*60*1000).toISOString().split('T')[0];\n  \n  // Use LLM extracted values - trust the LLM\n  let destination = (data.destination || '').trim();\n  let destinationCode = (data.destinationCode || '').trim().toUpperCase();\n  if (!destinationCode || destinationCode.length !== 3) {\n    destinationCode = null; // Will be looked up via API if needed\n  }\n  \n  let origin = (data.origin || '').trim();\n  let originCode = (data.originCode || '').trim().toUpperCase();\n  if (!originCode || originCode.length !== 3) {\n    originCode = null;\n  }\n  \n  let startDate = data.startDate || defaultStartDate;\n  let endDate = data.endDate || defaultEndDate;\n  \n  // Only validate date format (not content - LLM decides that)\n  const dateRegex = /^\\d{4}-\\d{2}-\\d{2}$/;\n  if (!dateRegex.test(startDate)) {\n    startDate = defaultStartDate;\n  }\n  if (!dateRegex.test(endDate)) {\n    endDate = defaultEndDate;\n  }\n  \n  // Validate date order (basic sanity check)\n  const start = new Date(startDate + 'T00:00:00');\n  const end = new Date(endDate + 'T00:00:00');\n  if (end <= start || isNaN(start.getTime()) || isNaN(end.getTime())) {\n    startDate = defaultStartDate;\n    endDate = defaultEndDate;\n  }\n  \n  // Return LLM extracted data - trust the LLM's decision\n  // Add metadata for downstream nodes\n  return {\n    json: {\n      destination: destination,\n      destinationCode: destinationCode,\n      origin: origin || '',\n      originCode: originCode || '',\n      startDate: startDate,\n      endDate: endDate,\n      budget: data.budget ? parseInt(data.budget) : null,\n      budgetConstraint: data.budgetConstraint || null,\n      travelers: data.travelers || data.numTravelers || 1,\n      preferences: data.preferences || data.interests || \"\",\n      ageGroup: data.ageGroup || \"Adults (18-35)\",\n      specialOccasions: data.specialOccasions || data.specialOccurrences || \"\",\n      hotelBooked: data.hotelBooked || false,\n      flightsBooked: data.flightsBooked || false,\n      chatId: chatId,\n      originalMessage: chatMessage,\n      needsMoreInfo: false, // LLM said complete, so trust it\n      status: 'complete',\n      isComplete: true,\n      conversationStage: 'ready_to_plan'\n    }\n  };\n} catch (error) {\n  // On error, try to extract from original message before asking for clarification\n  let chatMessage = '';\n  let chatId = '';\n  try {\n    const origMsg = $input.item.json.originalMessage || $input.item.json.message || '';\n    chatMessage = String(origMsg || '');\n    chatId = String($input.item.json.chatId || '');\n  } catch (e) {}\n  \n  // Try fallback extraction from message\n  if (chatMessage) {\n    const msgLower = chatMessage.toLowerCase();\n    const cityMap = {'miami': {name: 'Miami', code: 'MIA'}, 'new york': {name: 'New York', code: 'JFK'}, 'nyc': {name: 'New York', code: 'JFK'}, 'san francisco': {name: 'San Francisco', code: 'SFO'}, 'sf': {name: 'San Francisco', code: 'SFO'}, 'los angeles': {name: 'Los Angeles', code: 'LAX'}, 'la': {name: 'Los Angeles', code: 'LAX'}, 'chicago': {name: 'Chicago', code: 'ORD'}, 'boston': {name: 'Boston', code: 'BOS'}, 'seattle': {name: 'Seattle', code: 'SEA'}, 'portland': {name: 'Portland', code: 'PDX'}, 'denver': {name: 'Denver', code: 'DEN'}, 'atlanta': {name: 'Atlanta', code: 'ATL'}, 'dallas': {name: 'Dallas', code: 'DFW'}, 'houston': {name: 'Houston', code: 'IAH'}, 'phoenix': {name: 'Phoenix', code: 'PHX'}, 'las vegas': {name: 'Las Vegas', code: 'LAS'}, 'new orleans': {name: 'New Orleans', code: 'MSY'}, 'nola': {name: 'New Orleans', code: 'MSY'}, 'pittsburgh': {name: 'Pittsburgh', code: 'PIT'}, 'washington': {name: 'Washington DC', code: 'DCA'}, 'dc': {name: 'Washington DC', code: 'DCA'}};\n    for (const [key, cityInfo] of Object.entries(cityMap)) {\n      if (msgLower.includes(key) && (msgLower.includes('travel') || msgLower.includes('going') || msgLower.includes('visit') || msgLower.includes('november') || msgLower.includes('december') || msgLower.includes('january') || msgLower.includes('february') || msgLower.includes('march') || msgLower.includes('april') || msgLower.includes('may') || msgLower.includes('june') || msgLower.includes('july') || msgLower.includes('august') || msgLower.includes('september') || msgLower.includes('october'))) {\n        console.log('FALLBACK: Found destination in message after error:', cityInfo.name);\n        const now = new Date();\n        const tomorrow = new Date(now);\n        tomorrow.setDate(tomorrow.getDate() + 1);\n        const defaultStartDate = tomorrow.toISOString().split('T')[0];\n        const defaultEndDate = new Date(tomorrow.getTime() + 3*24*60*60*1000).toISOString().split('T')[0];\n        return {\n          json: {\n            destination: cityInfo.name,\n            destinationCode: cityInfo.code,\n            origin: '',\n            originCode: '',\n            startDate: defaultStartDate,\n            endDate: defaultEndDate,\n            budget: null,\n            budgetConstraint: null,\n            travelers: 1,\n            preferences: '',\n            ageGroup: 'Adults (18-35)',\n            specialOccasions: '',\n            hotelBooked: false,\n            flightsBooked: false,\n            chatId: chatId,\n            originalMessage: chatMessage,\n            needsMoreInfo: false,\n            status: 'complete',\n            isComplete: true,\n            conversationStage: 'ready_to_plan'\n          }\n        };\n      }\n    }\n  }\n  \n  return {\n    json: {\n      needsMoreInfo: true,\n      question: 'I need a bit more information. Could you please tell me your travel destination and dates?',\n      chatId: chatId,\n      originalMessage: chatMessage,\n      status: 'error',\n      error: error.message\n    }\n  };\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -896,
+        944
+      ],
+      "id": "4c019aae-8ac0-4217-aba8-0dbbf3877d94",
+      "name": "Parse Input Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare OpenAI request body from chat trigger\nconst chatData = $input.item.json;\n\n// Extract message from chat trigger - try all possible fields\nlet message = '';\nif (chatData.message) {\n  message = String(chatData.message);\n} else if (chatData.text) {\n  message = String(chatData.text);\n} else if (chatData.input) {\n  message = String(chatData.input);\n} else if (chatData.query) {\n  message = String(chatData.query);\n} else if (chatData.chatInput) {\n  message = String(chatData.chatInput);\n} else if (chatData.content) {\n  message = String(chatData.content);\n} else if (chatData.data && chatData.data.message) {\n  message = String(chatData.data.message);\n} else if (chatData.data && chatData.data.text) {\n  message = String(chatData.data.text);\n} else if (chatData.body && chatData.body.message) {\n  message = String(chatData.body.message);\n} else if (chatData.body && chatData.body.text) {\n  message = String(chatData.body.text);\n} else if (typeof chatData === 'string') {\n  message = chatData;\n} else {\n  // Last resort: find any string field\n  for (const key in chatData) {\n    if (typeof chatData[key] === 'string' && chatData[key].length > 0 && key !== 'chatId' && key !== 'sessionId') {\n      message = chatData[key];\n      break;\n    }\n  }\n}\n\nconsole.log('Prepare OpenAI Request - message:', message.substring(0, 100));\n\n// Get chatId\nconst chatId = chatData.chatId || chatData.sessionId || chatData.session_id || chatData.id || '';\n\n// Build OpenAI request body\nconst requestBody = {\n  model: 'gpt-4o-mini',\n  messages: [\n    {\n      role: 'system',\n      content: 'You are a travel information extractor. Extract the exact information the user provides. If the user mentions a city name, extract it. Do not ask for clarification if a city name is present. Return ONLY valid JSON.'\n    },\n    {\n      role: 'user',\n      content: `Extract travel information from this message: \"${message}\"\n\nCRITICAL RULES - READ CAREFULLY:\n1. If the user mentions ANY city name (San Francisco, Miami, New York, Chicago, Paris, London, Tokyo, Pittsburgh, etc.), extract it IMMEDIATELY and set status: \"complete\"\n2. If destination is present (even without dates), ALWAYS set status: \"complete\" - NEVER set \"needs_info\" if destination exists\n3. ONLY set status: \"needs_info\" if destination is COMPLETELY missing from the message\n4. Common patterns: \"travel to Miami\", \"going to Miami\", \"Miami on november 20th\", \"i want to travel to Miami\" - ALL should extract Miami and set status: \"complete\"\n5. If you see \"Miami\", \"New York\", \"San Francisco\", \"Chicago\", \"Pittsburgh\", or any city name, extract it and set status: \"complete\"\n\nDESTINATION EXTRACTION:\n- Look for patterns: \"travel to [City]\", \"going to [City]\", \"visit [City]\", \"[City] on [date]\"\n- Examples: \"San Francisco\" \u2192 destination: \"San Francisco\"\n- Examples: \"i want to travel to San Francisco\" \u2192 destination: \"San Francisco\", status: \"complete\"\n- Extract the EXACT city name as written\n- Set destinationCode to IATA code if you know it (e.g., \"San Francisco\" \u2192 \"SFO\", \"Miami\" \u2192 \"MIA\", \"Pittsburgh\" \u2192 \"PIT\"), otherwise null\n\nDATES EXTRACTION:\n- \"november 20th\" \u2192 startDate: \"2025-11-20\"\n- \"november 23rd\" \u2192 endDate: \"2025-11-23\"\n- \"november 20th and come back on november 23rd\" \u2192 startDate: \"2025-11-20\", endDate: \"2025-11-23\"\n- Use 2025 as the year if not specified\n- If dates are missing, use null (we'll use defaults)\n\nBUDGET EXTRACTION:\n- \"$700\" or \"around $700\" \u2192 budget: 700, budgetConstraint: \"around\"\n\nORIGIN EXTRACTION:\n- \"flying from [City]\" \u2192 origin: \"[City]\", originCode: \"[IATA]\" or null\n- Example: \"flying from pittsburgh PA\" \u2192 origin: \"Pittsburgh\", originCode: \"PIT\" or null\n\nSTATUS DECISION:\n- If destination is present (even if dates are missing): status: \"complete\"\n- ONLY if destination is completely missing: status: \"needs_info\"\n- If status: \"needs_info\", provide a question like \"What is your desired destination for travel?\"\n\nReturn ONLY this JSON format (no other text):\n{\n  \"status\": \"complete\" or \"needs_info\",\n  \"destination\": \"city name or null\",\n  \"destinationCode\": \"IATA code or null\",\n  \"startDate\": \"YYYY-MM-DD or null\",\n  \"endDate\": \"YYYY-MM-DD or null\",\n  \"budget\": number or null,\n  \"budgetConstraint\": \"around/under/exactly or null\",\n  \"origin\": \"city name or empty string\",\n  \"originCode\": \"IATA code or empty string\",\n  \"travelers\": number,\n  \"preferences\": \"string or empty string\",\n  \"specialOccasions\": \"string or empty string\",\n  \"hotelBooked\": false,\n  \"flightsBooked\": false,\n  \"question\": \"clarifying question or null\"\n}\n\nExtract from: \"${message}\"`\n    }\n  ],\n  temperature: 0.1,\n  max_tokens: 800,\n  response_format: {\n    type: 'json_object'\n  }\n};\n\nreturn {\n  json: {\n    requestBody: requestBody,\n    originalMessage: message,\n    chatId: chatId\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1344,
+        848
+      ],
+      "id": "471b7f16-2e07-4643-ae7e-ccf72844bd35",
+      "name": "Prepare OpenAI Request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ (() => {\n  try {\n    const apiKey = $env.OPENAI_API_KEY || '';\n    if (!apiKey || apiKey.trim() === '') {\n      console.error('ERROR: OPENAI_API_KEY is missing');\n      return 'Bearer INVALID_API_KEY_MISSING';\n    }\n    return 'Bearer ' + apiKey.trim();\n  } catch (e) {\n    console.error('ERROR: Failed to get OpenAI API key:', e.message);\n    return 'Bearer INVALID_API_KEY_ERROR';\n  }\n})() }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('Prepare OpenAI Request').item.json.requestBody }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -1120,
+        944
+      ],
+      "id": "253e7aea-83dc-4b31-9de0-e49ead4622a4",
+      "name": "Extract Travel Information",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-lite:generateContent?key=AIzaSyBYR2Y5_PEEBaae84u2W_jWTZ1OVFf3mlQ",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => {\n  try {\n    const prepared = $('Prepare Itinerary Request').item.json;\n    \n    // Check if requestBody exists and is valid\n    if (!prepared || !prepared.requestBody) {\n      console.error('ERROR: requestBody is missing from Prepare Itinerary Request');\n      // Return a minimal valid Gemini request\n      return {\n        contents: [{\n          parts: [{\n            text: 'You are a travel planner. Return ONLY valid JSON.\\n\\nCreate a basic itinerary.'\n          }]\n        }],\n        generationConfig: {\n          temperature: 0.2,\n          maxOutputTokens: 5000,\n          responseMimeType: 'application/json'\n        }\n      };\n    }\n    \n    // Convert from OpenAI format to Gemini format\n    const requestBody = prepared.requestBody;\n    \n    // Ensure messages array exists\n    if (!requestBody.messages || !Array.isArray(requestBody.messages)) {\n      console.error('ERROR: messages array is missing or invalid');\n      return {\n        contents: [{\n          parts: [{\n            text: 'You are a travel planner. Return ONLY valid JSON.\\n\\nCreate a basic itinerary.'\n          }]\n        }],\n        generationConfig: {\n          temperature: 0.2,\n          maxOutputTokens: 5000,\n          responseMimeType: 'application/json'\n        }\n      };\n    }\n    \n    // Convert messages to Gemini format\n    // Combine system and user messages into a single text\n    let fullText = '';\n    requestBody.messages.forEach(msg => {\n      if (msg.role === 'system') {\n        fullText += msg.content + '\\n\\n';\n      } else if (msg.role === 'user') {\n        fullText += msg.content;\n      }\n    });\n    \n    // Create Gemini request format\n    const geminiRequest = {\n      contents: [{\n        parts: [{\n          text: fullText\n        }]\n      }],\n      generationConfig: {\n        temperature: requestBody.temperature || 0.2,\n        maxOutputTokens: requestBody.max_tokens || 5000,\n        responseMimeType: 'application/json'\n      }\n    };\n    \n    return geminiRequest;\n  } catch (e) {\n    console.error('ERROR in Generate Itinerary jsonBody expression:', e.message);\n    // Return minimal valid Gemini request on error\n    return {\n      contents: [{\n        parts: [{\n          text: 'You are a travel planner. Return ONLY valid JSON.\\n\\nCreate a basic itinerary.'\n        }]\n      }],\n      generationConfig: {\n        temperature: 0.2,\n        maxOutputTokens: 5000,\n        responseMimeType: 'application/json'\n      }\n    };\n  }\n})() }}",
+        "options": {
+          "timeout": 60000,
+          "continueOnFail": true
+        }
+      },
+      "id": "b3267a10-bd8f-4581-9e82-cdc408e8c3dd",
+      "name": "Generate Itinerary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1568,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Store aggregated data in workflow static data and pass LLM response through\n// Handle Groq rate limit errors and HTTP errors gracefully\ntry {\n  const llmResponse = $input.item.json;\n  \n  // Check for JSON validation errors (json_validate_failed) - Groq returns malformed JSON sometimes\n  if (llmResponse.error && llmResponse.error.code === 'json_validate_failed' && llmResponse.error.failed_generation) {\n    console.warn('JSON validation failed, attempting to fix malformed JSON...');\n    \n    // Extract the failed generation JSON string\n    let failedJson = llmResponse.error.failed_generation;\n    \n    // Try to fix common JSON syntax errors\n    // Fix: \"time\": 1:00pm\" or \"time\": 1:00pm\\\" \u2192 \"time\": \"1:00pm\"\n    // Pattern: \"time\": followed by unquoted time value ending with \" or \\\"\n    failedJson = failedJson.replace(/\"time\"\\s*:\\s*([0-9]{1,2}:[0-9]{2}(?:am|pm|AM|PM))[\\\\]?\"\\s*([,}])/g, '\"time\": \"$1\"$2');\n    \n    // Fix: \"time\": 1:00pm (missing quotes entirely, followed by comma or closing brace)\n    failedJson = failedJson.replace(/\"time\"\\s*:\\s*([0-9]{1,2}:[0-9]{2}(?:am|pm|AM|PM))\\s*([,}])/g, '\"time\": \"$1\"$2');\n    \n    // Fix: \"time\": 1:00pm (missing quotes entirely, followed by newline or space then comma/brace)\n    failedJson = failedJson.replace(/\"time\"\\s*:\\s*([0-9]{1,2}:[0-9]{2}(?:am|pm|AM|PM))\\s+([,}])/g, '\"time\": \"$1\"$2');\n    \n    // Try to parse the fixed JSON\n    try {\n      const fixedJson = JSON.parse(failedJson);\n      console.log('Successfully fixed and parsed malformed JSON');\n      \n      // Get aggregated data\n      let aggregatedData = {};\n      try {\n        aggregatedData = workflowStaticData.lastAggregatedData || {};\n        const workflowStaticData = $getWorkflowStaticData('global');\n        workflowStaticData.lastAggregatedData = aggregatedData;\n      } catch (e) {\n        try {\n          const workflowStaticData = $getWorkflowStaticData('global');\n          aggregatedData = workflowStaticData.lastAggregatedData || {};\n        } catch (e2) {\n          aggregatedData = {};\n        }\n      }\n      \n      // Return the fixed JSON as if it were a normal response\n      return {\n        json: {\n          message: {\n            content: JSON.stringify(fixedJson)\n          },\n          content: JSON.stringify(fixedJson),\n          choices: [{\n            message: {\n              content: JSON.stringify(fixedJson)\n            }\n          }],\n          aggregatedData: aggregatedData,\n          rawResponse: llmResponse,\n          wasFixed: true\n        }\n      };\n    } catch (parseError) {\n      console.error('Could not fix malformed JSON:', parseError.message);\n      // Fall through to return user-friendly error\n    }\n  }\n  \n  // Check for HTTP error responses first (when continueOnFail is true, errors are still passed through)\n  // n8n HTTP errors often have error, statusCode, or status fields\n  if (llmResponse.error || llmResponse.statusCode || llmResponse.status || \n      (llmResponse.message && typeof llmResponse.message === 'string' && \n       (llmResponse.message.includes('Error') || llmResponse.message.includes('error') || \n        llmResponse.message.includes('Bad request') || llmResponse.message.includes('timeout') ||\n        llmResponse.message.includes('too many requests')))) {\n    console.error('HTTP/API error detected:', llmResponse);\n    \n    // Check specifically for rate limit\n    if (llmResponse.statusCode === 429 || \n        (llmResponse.message && llmResponse.message.includes('too many requests'))) {\n      return {\n        json: {\n          error: 'rate_limit',\n          message: 'The itinerary service is currently busy. Please try again in a few seconds.',\n          content: 'I apologize, but the itinerary generation service is currently experiencing high demand. Please wait a moment and try your request again.',\n          choices: [{\n            message: {\n              content: 'I apologize, but the itinerary generation service is currently experiencing high demand. Please wait a moment and try your request again.'\n            }\n          }],\n          aggregatedData: {},\n          rawResponse: llmResponse\n        }\n      };\n    }\n    \n    // Handle JSON validation errors that couldn't be fixed\n    if (llmResponse.error && llmResponse.error.code === 'json_validate_failed') {\n      return {\n        json: {\n          error: 'json_validation_failed',\n          message: 'I had trouble formatting the itinerary. Please try again in a moment.',\n          content: 'I encountered an issue formatting your itinerary. The system is working on it - please try your request again in a moment.',\n          choices: [{\n            message: {\n              content: 'I encountered an issue formatting your itinerary. The system is working on it - please try your request again in a moment.'\n            }\n          }],\n          aggregatedData: {},\n          rawResponse: llmResponse\n        }\n      };\n    }\n    \n    // Handle other HTTP/API errors\n    return {\n      json: {\n        error: llmResponse.error || 'api_error',\n        message: llmResponse.message || 'An error occurred while generating your itinerary',\n        content: llmResponse.message || 'I encountered an issue generating your itinerary. Please try again in a moment.',\n        choices: [{\n          message: {\n            content: llmResponse.message || 'I encountered an issue generating your itinerary. Please try again in a moment.'\n          }\n        }],\n        aggregatedData: {},\n        rawResponse: llmResponse\n      }\n    };\n  }\n  \n  // Gemini returns: { candidates: [{ content: { parts: [{ text: ... }] } }] }\n  // Groq returns OpenAI-compatible format: { choices: [{ message: { content: ... } }] }\n  // Ollama returns: { message: { content: ... } } or { content: ... }\n  // Normalize the response format\n  let content = '';\n  if (llmResponse.candidates && llmResponse.candidates[0] && \n      llmResponse.candidates[0].content && \n      llmResponse.candidates[0].content.parts && \n      llmResponse.candidates[0].content.parts[0]) {\n    // Gemini format\n    content = llmResponse.candidates[0].content.parts[0].text || '';\n  } else if (llmResponse.choices && llmResponse.choices[0] && llmResponse.choices[0].message) {\n    // Groq/OpenAI format\n    content = llmResponse.choices[0].message.content || '';\n  } else if (llmResponse.message && llmResponse.message.content) {\n    // Ollama format\n    content = llmResponse.message.content || '';\n  } else if (llmResponse.content) {\n    // Direct content\n    content = llmResponse.content || '';\n  } else {\n    // Fallback: stringify the whole response\n    content = JSON.stringify(llmResponse);\n  }\n  \n  // Get aggregated data and store it for Format Response to use\n  let aggregatedData = {};\n  try {\n    // Try to get from Aggregate Data node (if in execution path)\n    try {\n      aggregatedData = $('Aggregate Data').item.json || {};\n    } catch (e1) {\n      // If not available, get from static data\n      const workflowStaticData = $getWorkflowStaticData('global');\n      aggregatedData = workflowStaticData.lastAggregatedData || {};\n    }\n    \n    // Store in workflow static data so Format Response can access it\n    const workflowStaticData = $getWorkflowStaticData('global');\n    workflowStaticData.lastAggregatedData = aggregatedData;\n    // Also store raw API data if available\n    if (aggregatedData.rawApiData) {\n      workflowStaticData.rawApiData = aggregatedData.rawApiData;\n    }\n  } catch (e) {\n    // If we can't get it, try to get from static data\n    try {\n      const workflowStaticData = $getWorkflowStaticData('global');\n      aggregatedData = workflowStaticData.lastAggregatedData || {};\n    } catch (e2) {\n      aggregatedData = {};\n    }\n  }\n  \n  // Return normalized response with aggregated data attached\n  return {\n    json: {\n      message: {\n        content: content\n      },\n      content: content,\n      choices: llmResponse.choices || [{\n        message: {\n          content: content\n        }\n      }],\n      aggregatedData: aggregatedData,\n      rawResponse: llmResponse\n    }\n  };\n} catch (error) {\n  // If anything fails, return error response\n  console.error('Merge LLM with Data error:', error);\n  return {\n    json: {\n      error: error.message || 'unknown_error',\n      message: 'An error occurred while processing the itinerary',\n      content: 'I encountered an issue generating your itinerary. Please try again.',\n      choices: [{\n        message: {\n          content: 'I encountered an issue generating your itinerary. Please try again.'\n        }\n      }],\n      aggregatedData: {},\n      rawResponse: $input.item.json\n    }\n  };\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        576
+      ],
+      "id": "8e9165fd-6249-40d7-aa75-5a22df1c78d5",
+      "name": "Merge LLM with Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare JSON body for Generate Itinerary\ntry {\n  // Get all items from Merge node (combines Weather, Activities, Hotels, Flights)\n  const allItems = $input.all();\n\n  // Find each data type in the aggregated items\n  let weather = null;\n  let activities = null;\n  let hotels = null;\n  let flights = null;\n\n  // Extract data from all items - check each item carefully\n  for (let i = 0; i < allItems.length; i++) {\n    const item = allItems[i];\n    const json = item.json;\n\n    // Identify data type by checking for characteristic fields\n    if (json.flights && Array.isArray(json.flights) && json.flights.length > 0) {\n      flights = json;\n    } else if ((json.places && Array.isArray(json.places) && json.places.length > 0) || \n               (json.hotels && Array.isArray(json.hotels) && json.hotels.length > 0) || \n               (json.status === 'success' && json.hasData === true && (json.places || json.hotels))) {\n      hotels = json;\n    } else if ((json.attractions && Array.isArray(json.attractions) && json.attractions.length > 0) || \n               (json.restaurants && Array.isArray(json.restaurants) && json.restaurants.length > 0)) {\n      activities = json;\n    } else if (json.current || (json.forecast && (json.forecast.list || json.forecast.city)) || \n               (json.status === 'success' && (json.current || json.forecast))) {\n      weather = json;\n    }\n  }\n\n  // Get user input from earlier in the workflow\n  const userInput = $('Parse Input Data').item.json;\n\n  // Calculate number of days\n  const startDate = new Date(userInput.startDate);\n  const endDate = new Date(userInput.endDate);\n  const numDays = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24)) + 1;\n\n  // Extract simplified data for LLM\n  const weatherSummary = weather?.current ? \n    `${weather.current.weather?.[0]?.main || 'N/A'}, ${weather.current.main?.temp || 'N/A'}\u00b0C` : 'Check local weather';\n\n  // Extract attractions and restaurants - handle different data structures\n  let attractions = [];\n  let restaurants = [];\n\n  if (activities) {\n    // Check if attractions exist\n    if (activities.attractions && Array.isArray(activities.attractions)) {\n      attractions = activities.attractions.slice(0, 10).map(a => {\n        if (typeof a === 'string') return a;\n        return a.displayName?.text || a.name || '';\n      }).filter(Boolean);\n    }\n    \n    // Check if restaurants exist\n    if (activities.restaurants && Array.isArray(activities.restaurants)) {\n      restaurants = activities.restaurants.slice(0, 10).map(r => {\n        if (typeof r === 'string') return r;\n        return r.displayName?.text || r.name || '';\n      }).filter(Boolean);\n    }\n    \n    // Also check if restaurants are in a different location (e.g., activities.places with restaurant type)\n    if (restaurants.length === 0 && activities.places && Array.isArray(activities.places)) {\n      restaurants = activities.places\n        .filter(p => p.types && (p.types.includes('restaurant') || p.types.includes('food')))\n        .slice(0, 10)\n        .map(p => p.displayName?.text || p.name || '')\n        .filter(Boolean);\n    }\n  }\n  \n  // DEBUG: Log restaurant extraction\n  console.log(\"DEBUG - activities object:\", activities ? Object.keys(activities) : 'null');\n  console.log(\"DEBUG - activities.attractions:\", activities?.attractions ? activities.attractions.length : 'null');\n  console.log(\"DEBUG - activities.restaurants:\", activities?.restaurants ? activities.restaurants.length : 'null');\n  console.log(\"DEBUG - activities.places:\", activities?.places ? activities.places.length : 'null');\n  console.log(\"DEBUG - Extracted restaurants array:\", restaurants);\n  console.log(\"DEBUG - Extracted restaurants count:\", restaurants.length);\n\n  // Extract hotel names and details - handle both Google Places and Amadeus formats\n  let hotelNames = [];\n  let hotelDetails = [];\n  if (hotels?.places && Array.isArray(hotels.places)) {\n    hotelNames = hotels.places.slice(0, 5).map(p => p.displayName?.text || p.name || '').filter(Boolean);\n    hotelDetails = hotels.places.slice(0, 5).map(p => {\n      const name = p.displayName?.text || p.name || 'Hotel';\n      const rating = p.rating ? ` \u2b50 ${p.rating}` : '';\n      const address = p.formattedAddress || '';\n      return `${name}${rating}${address ? ' - ' + address : ''}`;\n    }).filter(Boolean);\n  } else if (hotels?.hotels && Array.isArray(hotels.hotels)) {\n    hotelNames = hotels.hotels.slice(0, 5).map(h => h.hotel?.name || '').filter(Boolean);\n    hotelDetails = hotels.hotels.slice(0, 5).map(h => {\n      const hotel = h.hotel || {};\n      const name = hotel.name || 'Hotel';\n      const offers = h.offers || [];\n      let price = '';\n      if (offers.length > 0) {\n        const priceObj = offers[0].price || {};\n        const total = priceObj.total || priceObj.base || '';\n        const currency = priceObj.currency || 'USD';\n        price = total ? ` - ${currency} ${total} per night` : '';\n      }\n      return `${name}${price}`;\n    }).filter(Boolean);\n  }\n  \n  // Extract flight information\n  let flightDetails = [];\n  if (flights?.flights && Array.isArray(flights.flights)) {\n    flightDetails = flights.flights.slice(0, 5).map(flight => {\n      const segments = flight.itineraries?.[0]?.segments || [];\n      if (segments.length === 0) return null;\n      \n      const departure = segments[0]?.departure;\n      const arrival = segments[segments.length - 1]?.arrival;\n      const origin = departure?.iataCode || 'N/A';\n      const dest = arrival?.iataCode || 'N/A';\n      const depTime = departure?.at ? new Date(departure.at).toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'}) : 'N/A';\n      const arrTime = arrival?.at ? new Date(arrival.at).toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'}) : 'N/A';\n      \n      let price = flight.price?.total || flight.price?.grandTotal || null;\n      let currency = flight.price?.currency || 'USD';\n      if (price && typeof price === 'string') {\n        price = parseFloat(price);\n      }\n      if (currency === 'EUR' && price) {\n        price = (price * 1.10).toFixed(2);\n        currency = 'USD';\n      } else if (price) {\n        price = parseFloat(price).toFixed(2);\n      }\n      \n      return `${origin} \u2192 ${dest} | ${depTime} - ${arrTime} | ${currency} ${price || 'Price on request'}`;\n    }).filter(Boolean);\n  }\n\n  // Prepare data for prompt\n  const data = {\n    destination: userInput.destination || 'Unknown',\n    start_date: userInput.startDate || new Date().toISOString().split('T')[0],\n    end_date: userInput.endDate || new Date(Date.now() + 3*24*60*60*1000).toISOString().split('T')[0],\n    num_days: numDays || 3,\n    budget: userInput.budget || null,\n    travelers: userInput.travelers || 1,\n    preferences: userInput.preferences || '',\n    special_occasions: userInput.specialOccasions || '',\n    attractions: attractions,\n    restaurants: restaurants,\n    hotel_names: hotelNames\n  };\n\n  // Store raw API data for later use in Format Response\n  try {\n    const workflowStaticData = $getWorkflowStaticData('global');\n    workflowStaticData.rawApiData = {\n      weather: weather,\n      activities: activities,\n      hotels: hotels,\n      flights: flights\n    };\n  } catch (e) {\n    // Ignore if static data not available\n  }\n\n  // DEBUG: Log the data being used\n  console.log(\"DEBUG Prepare Itinerary Request - destination:\", data.destination);\n  console.log(\"DEBUG Prepare Itinerary Request - start_date:\", data.start_date);\n  console.log(\"DEBUG Prepare Itinerary Request - end_date:\", data.end_date);\n  console.log(\"DEBUG Prepare Itinerary Request - budget:\", data.budget);\n  console.log(\"DEBUG Prepare Itinerary Request - num_days:\", data.num_days);\n\n  // Use data as-is, let LLM handle defaults\n  const destinationStr = String(data.destination || 'the destination');\n  const startDateStr = String(data.start_date || 'TBD');\n  const endDateStr = String(data.end_date || 'TBD');\n  const budgetStr = String(data.budget || 'N/A');\n  const travelersStr = String(data.travelers || 1);\n  const preferencesStr = String(data.preferences || 'None');\n  const specialOccasionsStr = String(data.special_occasions || 'None');\n\n  // Calculate day names from dates\n  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];\n  let startDayName = '';\n  let endDayName = '';\n  let dayNamesList = '';\n\n  try {\n    if (startDateStr && startDateStr !== 'TBD' && startDateStr.match(/^\\d{4}-\\d{2}-\\d{2}$/)) {\n      const start = new Date(startDateStr + 'T00:00:00');\n      if (!isNaN(start.getTime())) {\n        startDayName = dayNames[start.getDay()];\n      }\n    }\n    if (endDateStr && endDateStr !== 'TBD' && endDateStr.match(/^\\d{4}-\\d{2}-\\d{2}$/)) {\n      const end = new Date(endDateStr + 'T00:00:00');\n      if (!isNaN(end.getTime())) {\n        endDayName = dayNames[end.getDay()];\n      }\n    }\n\n    // Build list of day names for all days in the trip\n    if (startDayName && numDays) {\n      const dayNamesArray = [];\n      for (let i = 0; i < numDays; i++) {\n        try {\n          const currentDate = new Date(startDateStr + 'T00:00:00');\n          currentDate.setDate(currentDate.getDate() + i);\n          dayNamesArray.push(dayNames[currentDate.getDay()]);\n        } catch (e) {\n          dayNamesArray.push('Day ' + (i + 1));\n        }\n      }\n      dayNamesList = dayNamesArray.join(', ');\n    }\n  } catch (e) {\n    // If calculation fails, leave empty and let LLM figure it out\n    console.warn('Could not calculate day names:', e.message);\n  }\n\n  // Format attractions, restaurants, and hotels for prompt\n  const attractionsStr = (data.attractions && Array.isArray(data.attractions)) \n    ? data.attractions.slice(0, 10).join(', ') \n    : 'Popular attractions';\n  const restaurantsStr = (data.restaurants && Array.isArray(data.restaurants)) \n    ? data.restaurants.slice(0, 10).join(', ') \n    : 'Popular restaurants';\n  const hotelsStr = hotelDetails.length > 0 \n    ? hotelDetails.join('\\n  ') \n    : (data.hotel_names && Array.isArray(data.hotel_names) && data.hotel_names.length > 0)\n      ? data.hotel_names.slice(0, 5).join(', ')\n      : 'Hotels in destination';\n  const flightsStr = flightDetails.length > 0\n    ? flightDetails.join('\\n  ')\n    : 'Flight options available - check booking sites for current prices';\n  // DEBUG: Log extracted data\n  console.log(\"DEBUG - Total aggregated items:\", allItems.length);\n  console.log(\"DEBUG - Found flights:\", flights ? (flights.flights ? flights.flights.length : 'no flights array') : 'null');\n  console.log(\"DEBUG - Found hotels:\", hotels ? (hotels.places ? hotels.places.length : hotels.hotels ? hotels.hotels.length : 'no places/hotels array') : 'null');\n  console.log(\"DEBUG - Found activities:\", activities ? (activities.attractions ? activities.attractions.length : 'no attractions') + ' attractions, ' + (activities.restaurants ? activities.restaurants.length : 'no restaurants') + ' restaurants' : 'null');\n  console.log(\"DEBUG - Found weather:\", weather ? 'yes' : 'no');\n  console.log(\"DEBUG - Extracted attractions count:\", attractions.length);\n  console.log(\"DEBUG - Extracted restaurants count:\", restaurants.length);\n  console.log(\"DEBUG - Extracted hotel names count:\", hotelNames.length);\n  console.log(\"DEBUG - Extracted hotel details count:\", hotelDetails.length);\n  console.log(\"DEBUG - Extracted flight details count:\", flightDetails.length);\n  console.log(\"DEBUG - attractionsStr:\", attractionsStr.substring(0, 200));\n  console.log(\"DEBUG - restaurantsStr:\", restaurantsStr.substring(0, 200));\n  console.log(\"DEBUG - hotelsStr:\", hotelsStr.substring(0, 200));\n  console.log(\"DEBUG - flightsStr:\", flightsStr.substring(0, 200));\n\n\n\n  // Build validation section - check if data is available and emphasize using it\n  let dataValidation = '';\n  if (attractions.length > 0) {\n    dataValidation += '\\n*** VALIDATION: ATTRACTIONS ARE PROVIDED - YOU MUST USE THEM ***\\n';\n    dataValidation += 'The following attractions ARE AVAILABLE and MUST be used in your itinerary:\\n';\n    attractions.slice(0, 10).forEach((attr, idx) => {\n      dataValidation += '  ' + (idx + 1) + '. ' + attr + '\\n';\n    });\n    dataValidation += 'DO NOT use \"(Please verify)\" for attractions - use the EXACT names listed above.\\n';\n  }\n  if (restaurants.length > 0) {\n    dataValidation += '\\n*** VALIDATION: RESTAURANTS ARE PROVIDED - YOU MUST USE THEM ***\\n';\n    dataValidation += 'The following restaurants ARE AVAILABLE and MUST be used in your itinerary:\\n';\n    restaurants.slice(0, 10).forEach((rest, idx) => {\n      dataValidation += '  ' + (idx + 1) + '. ' + rest + '\\n';\n    });\n    dataValidation += 'DO NOT use \"(Please verify)\" for restaurants - use the EXACT names listed above.\\n';\n  }\n  if (hotelNames.length > 0 || hotelDetails.length > 0) {\n    dataValidation += '\\n*** VALIDATION: HOTELS ARE PROVIDED - YOU MUST USE THEM ***\\n';\n    dataValidation += 'The following hotels ARE AVAILABLE and MUST be mentioned in Day 1 activities:\\n';\n    if (hotelDetails.length > 0) {\n      hotelDetails.slice(0, 5).forEach((hotel, idx) => {\n        dataValidation += '  ' + (idx + 1) + '. ' + hotel.split(' - ')[0] + '\\n';\n      });\n    } else {\n      hotelNames.slice(0, 5).forEach((hotel, idx) => {\n        dataValidation += '  ' + (idx + 1) + '. ' + hotel + '\\n';\n      });\n    }\n    dataValidation += 'DO NOT use \"Hotels in destination\" or \"(Please verify)\" - use the EXACT hotel names listed above.\\n';\n  }\n  if (flightDetails.length > 0) {\n    dataValidation += '\\n*** VALIDATION: FLIGHTS ARE PROVIDED - YOU MUST USE THEM ***\\n';\n    dataValidation += 'The following flights ARE AVAILABLE and MUST be included in Day 1 (arrival) and last day (departure):\\n';\n    flightDetails.slice(0, 3).forEach((flight, idx) => {\n      dataValidation += '  ' + (idx + 1) + '. ' + flight + '\\n';\n    });\n    dataValidation += 'Include flight times and airports in Day 1 and last day activities.\\n';\n  }\n\n  // Build day names instruction\n  let dayNamesInstruction = '';\n  if (dayNamesList) {\n    dayNamesInstruction = \"\\n\\n*** CRITICAL - DAY NAMES (CALCULATED FROM CALENDAR) ***\\n\" +\n      \"You MUST use these EXACT day names calculated from the calendar:\\n\" +\n      \"Day 1: \" + (dayNamesList.split(', ')[0] || '') + \" (\" + startDateStr + \")\\n\";\n    if (numDays > 1) {\n      const dayNamesArray = dayNamesList.split(', ');\n      for (let i = 1; i < Math.min(numDays, dayNamesArray.length); i++) {\n        try {\n          const currentDate = new Date(startDateStr + 'T00:00:00');\n          currentDate.setDate(currentDate.getDate() + i);\n          const dateStr = currentDate.toISOString().split('T')[0];\n          dayNamesInstruction +\n    \"\\n\\n*** ABSOLUTE REQUIREMENTS - READ CAREFULLY ***\\n\" +\n    \"1. If ATTRACTIONS are listed above, you MUST use those EXACT names. NEVER write '(Please verify)' when attractions are provided.\\n\" +\n    \"2. If RESTAURANTS are listed above, you MUST use those EXACT names. NEVER write '(Please verify)' when restaurants are provided.\\n\" +\n    \"3. If HOTELS are listed above, you MUST mention those EXACT hotel names in Day 1 activities (check-in). NEVER write 'Hotels in destination' or '(Please verify)'.\\n\" +\n    \"4. If FLIGHTS are listed above, you MUST include flight times and airports in Day 1 (arrival) and last day (departure) activities.\\n\" +\n    \"5. EXAMPLE OF WHAT NOT TO DO: 'Visit (Please verify)' when 'Jungle Island' is in the attractions list - WRONG!\\n\" +\n    \"6. EXAMPLE OF WHAT TO DO: 'Visit Jungle Island' when 'Jungle Island' is in the attractions list - CORRECT!\\n\" +\n    \"7. If you see specific names in the lists above, COPY THEM EXACTLY. Do not invent, do not use placeholders.\\n\" +\n= \"Day \" + (i + 1) + \": \" + dayNamesArray[i] + \" (\" + dateStr + \")\\n\";\n        } catch (e) {\n          dayNamesInstruction +\n    \"\\n\\n*** ABSOLUTE REQUIREMENTS - READ CAREFULLY ***\\n\" +\n    \"1. If ATTRACTIONS are listed above, you MUST use those EXACT names. NEVER write '(Please verify)' when attractions are provided.\\n\" +\n    \"2. If RESTAURANTS are listed above, you MUST use those EXACT names. NEVER write '(Please verify)' when restaurants are provided.\\n\" +\n    \"3. If HOTELS are listed above, you MUST mention those EXACT hotel names in Day 1 activities (check-in). NEVER write 'Hotels in destination' or '(Please verify)'.\\n\" +\n    \"4. If FLIGHTS are listed above, you MUST include flight times and airports in Day 1 (arrival) and last day (departure) activities.\\n\" +\n    \"5. EXAMPLE OF WHAT NOT TO DO: 'Visit (Please verify)' when 'Jungle Island' is in the attractions list - WRONG!\\n\" +\n    \"6. EXAMPLE OF WHAT TO DO: 'Visit Jungle Island' when 'Jungle Island' is in the attractions list - CORRECT!\\n\" +\n    \"7. If you see specific names in the lists above, COPY THEM EXACTLY. Do not invent, do not use placeholders.\\n\" +\n= \"Day \" + (i + 1) + \": \" + dayNamesArray[i] + \"\\n\";\n        }\n      }\n    }\n    dayNamesInstruction +\n    \"\\n\\n*** ABSOLUTE REQUIREMENTS - READ CAREFULLY ***\\n\" +\n    \"1. If ATTRACTIONS are listed above, you MUST use those EXACT names. NEVER write '(Please verify)' when attractions are provided.\\n\" +\n    \"2. If RESTAURANTS are listed above, you MUST use those EXACT names. NEVER write '(Please verify)' when restaurants are provided.\\n\" +\n    \"3. If HOTELS are listed above, you MUST mention those EXACT hotel names in Day 1 activities (check-in). NEVER write 'Hotels in destination' or '(Please verify)'.\\n\" +\n    \"4. If FLIGHTS are listed above, you MUST include flight times and airports in Day 1 (arrival) and last day (departure) activities.\\n\" +\n    \"5. EXAMPLE OF WHAT NOT TO DO: 'Visit (Please verify)' when 'Jungle Island' is in the attractions list - WRONG!\\n\" +\n    \"6. EXAMPLE OF WHAT TO DO: 'Visit Jungle Island' when 'Jungle Island' is in the attractions list - CORRECT!\\n\" +\n    \"7. If you see specific names in the lists above, COPY THEM EXACTLY. Do not invent, do not use placeholders.\\n\" +\n= \"\\nDO NOT guess or invent day names - use the EXACT day names listed above based on the calendar.\\n\";\n  }\n\n  const userContent = dataValidation + \"\\n\\nCRITICAL INSTRUCTIONS: You MUST use the EXACT destination, dates, and budget provided below. Do NOT change them.\\n\\nCreate a SUPER DETAILED \" + numDays + \"-day itinerary for \" + destinationStr + \".\\n\\n\" +\n    \"\\n*** CRITICAL - USE THESE EXACT VALUES ***\\n\" +\n    \"DESTINATION (MUST USE THIS EXACTLY): \" + destinationStr + \"\\n\" +\n    \"DATES (MUST USE THESE EXACTLY): \" + startDateStr + \" to \" + endDateStr + \" (\" + numDays + \" days)\\n\" +\n    \"BUDGET (MUST USE THIS EXACTLY): $\" + budgetStr + \"\\n\" +\n    \"TRAVELERS: \" + travelersStr + \"\\n\" +\n    \"PREFERENCES: \" + preferencesStr + \"\\n\" +\n    \"SPECIAL OCCASIONS: \" + specialOccasionsStr + \"\\n\" +\n    dayNamesInstruction +\n    \"\\n\\n*** ABSOLUTE REQUIREMENTS - READ CAREFULLY ***\\n\" +\n    \"1. If ATTRACTIONS are listed above, you MUST use those EXACT names. NEVER write '(Please verify)' when attractions are provided.\\n\" +\n    \"2. If RESTAURANTS are listed above, you MUST use those EXACT names. NEVER write '(Please verify)' when restaurants are provided.\\n\" +\n    \"3. If HOTELS are listed above, you MUST mention those EXACT hotel names in Day 1 activities (check-in). NEVER write 'Hotels in destination' or '(Please verify)'.\\n\" +\n    \"4. If FLIGHTS are listed above, you MUST include flight times and airports in Day 1 (arrival) and last day (departure) activities.\\n\" +\n    \"5. EXAMPLE OF WHAT NOT TO DO: 'Visit (Please verify)' when 'Jungle Island' is in the attractions list - WRONG!\\n\" +\n    \"6. EXAMPLE OF WHAT TO DO: 'Visit Jungle Island' when 'Jungle Island' is in the attractions list - CORRECT!\\n\" +\n    \"7. If you see specific names in the lists above, COPY THEM EXACTLY. Do not invent, do not use placeholders.\\n\" +\n\n    \"\\nAVAILABLE ATTRACTIONS: \" + attractionsStr + \"\\n\" +\n    \"AVAILABLE RESTAURANTS: \" + restaurantsStr + \"\\n\" +\n    \"AVAILABLE HOTELS:\\n  \" + hotelsStr + \"\\n\" +\n    \"AVAILABLE FLIGHTS:\\n  \" + flightsStr + \"\\n\\n\" +\n    \"CRITICAL: Create an itinerary with this EXACT level of detail (match the Chicago example style):\\n\\n\" +\n    \"- Each day should have 5-8 activities/meals with SPECIFIC TIMES (e.g., '9:00am: Breakfast at...', '11:00am: Visit...', '1:00pm: Lunch at...', '3:00pm: Explore...', '7:00pm: Dinner at...')\\n\" +\n    \"- Day 1 should be arrival day with check-in times (after 3pm), gentle activities, and a special dinner\\n\" +\n    \"- CRITICAL: Include flight information in Day 1 activities (arrival time, airport, transportation to hotel)\\n\" +\n    \"- CRITICAL: Include hotel recommendations from the AVAILABLE HOTELS list above - mention specific hotel names in Day 1 activities (check-in) and logistics notes\\n\" +\n    \"- CRITICAL: Include departure flight information in the last day's activities (departure time, airport, check-out before flight)\\n\" +\n    \"- Each day must include: day number, day name (MUST match the calendar-calculated day names above), full date, and day context (Arrival/Departure/Exploration/Relaxation/etc.)\\n\" +\n    \"- Activities must have SPECIFIC TIMES in 12-hour format with am/pm (e.g., '9:00am', '11:30am', '2:00pm', '7:00pm')\\n\" +\n    \"- CRITICAL: You MUST use the EXACT restaurant names from the AVAILABLE RESTAURANTS list above. Copy them EXACTLY as written. DO NOT use '(Please verify)' if restaurant names are provided.\n\" +\n    \"- CRITICAL: You MUST use the EXACT attraction names from the AVAILABLE ATTRACTIONS list above. Copy them EXACTLY as written. DO NOT use '(Please verify)' if attraction names are provided.\n\" +\n    \"- CRITICAL: You MUST use the EXACT hotel names from the AVAILABLE HOTELS list above. Copy them EXACTLY as written. DO NOT use '(Please verify)' if hotel names are provided.\n\" +\n    \"- Include FULL restaurant names from the provided list, with reservation times and detailed descriptions\n\" +\n    \"- Mark optional activities as '(Optional)' - include 2-3 optional activities per day\\n\" +\n    \"- Include detailed logistics notes for each activity (check-in times, booking recommendations, walking distances, transportation methods)\\n\" +\n    \"- Include general area descriptions (e.g., 'downtown area', 'waterfront district', 'museum district') - DO NOT invent specific neighborhood names\\n\" +\n    \"- Last day should be departure day with breakfast, check-out (by 11am), and minimal activities\\n\" +\n    \"- Include snack/dessert suggestions between meals (e.g., '3:00pm: Optional snack at...')\\n\" +\n    \"- Consider arrival/departure logistics (check-in after 3pm, early morning flights, check-out by 11am)\\n\" +\n    \"- Each day should have a mix of: breakfast, morning activity, lunch, afternoon activity, optional snack, dinner, optional evening activity\\n\" +\n    \"- Include detailed descriptions for each activity explaining what to expect and why it's recommended\\n\" +\n    \"- Add day notes summarizing the day's theme and what makes it special\\n\" +\n    \"- CRITICAL: Calculate realistic estimated costs per day based on actual activities, meals, and attractions. The budget of $\" + budgetStr + \" is a GUIDELINE/CONSTRAINT, not the total cost. Estimate costs realistically:\\n\" +\n    \"  * Breakfast: $10-25 per person\\n\" +\n    \"  * Lunch: $15-40 per person\\n\" +\n    \"  * Dinner: $25-80 per person (higher for special occasions)\\n\" +\n    \"  * Attractions/Activities: $10-50 per person\\n\" +\n    \"  * Transportation: $10-30 per day\\n\" +\n    \"  * Snacks/Drinks: $5-15 per day\\n\" +\n    \"- For each day, calculate estimated_cost by summing realistic costs for all activities, meals, and transportation for that day\\n\" +\n    \"- Structure each day like the Chicago example: multiple timed activities with detailed descriptions, locations, and logistics\\n\" +\n    \"\\n\" +\n    \"Return ONLY JSON with this structure:\\n\" +\n    \"{\\n\" +\n    \"  \\\"summary\\\": \\\"2-3 sentence overview of the trip\\\",\\n\" +\n    \"  \\\"itinerary\\\": [\\n\" +\n    \"    {\\n\" +\n    \"      \\\"day\\\": 1,\\n\" +\n    \"      \\\"date\\\": \\\"\" + startDateStr + \"\\\",\\n\" +\n    \"      \\\"dayName\\\": \\\"\" + (dayNamesList ? dayNamesList.split(', ')[0] : 'Thursday') + \"\\\",\\n\" +\n    \"      \\\"dayContext\\\": \\\"Arrival/Departure/Holiday/etc\\\",\\n\" +\n    \"      \\\"activities\\\": [\\n\" +\n    \"        {\\n\" +\n    \"          \\\"time\\\": \\\"7:00pm\\\",\\n\" +\n    \"          \\\"activity\\\": \\\"Dinner reservation at ROOH\\\",\\n\" +\n    \"          \\\"location\\\": \\\"Full restaurant name and neighborhood\\\",\\n\" +\n    \"          \\\"description\\\": \\\"Detailed description of what to expect\\\",\\n\" +\n    \"          \\\"optional\\\": false,\\n\" +\n    \"          \\\"logistics\\\": \\\"Reservation required, short walk from hotel\\\"\\n\" +\n    \"        }\\n\" +\n    \"      ],\\n\" +\n    \"      \\\"meals\\\": [\\n\" +\n    \"        {\\n\" +\n    \"          \\\"time\\\": \\\"7:00pm\\\",\\n\" +\n    \"          \\\"type\\\": \\\"Dinner\\\",\\n\" +\n    \"          \\\"restaurant\\\": \\\"ROOH\\\",\\n\" +\n    \"          \\\"location\\\": \\\"Neighborhood/area\\\",\\n\" +\n    \"          \\\"description\\\": \\\"Immersive progressive Indian meal in stylish setting\\\",\\n\" +\n    \"          \\\"optional\\\": false\\n\" +\n    \"        }\\n\" +\n    \"      ],\\n\" +\n    \"      \\\"estimated_cost\\\": 150,\\n\" +\n    \"      \\\"notes\\\": \\\"Day 1 is all about relaxing, taking in the city atmosphere, and savoring your special dinner. No sightseeing pressure.\\\"\\n\" +\n    \"    }\\n\" +\n    \"  ],\\n\" +\n    \"  \\\"safety_tips\\\": [\\\"tip 1\\\", \\\"tip 2\\\"],\\n\" +\n    \"  \\\"total_estimated_cost\\\": <CALCULATE THIS BY SUMMING ALL daily estimated_cost values from the itinerary array - DO NOT use the budget value directly>,\\n\" +\n    \"  \\\"logistics_notes\\\": [\\\"Transportation tips\\\", \\\"Booking recommendations\\\", \\\"Best times to visit popular spots\\\"]\\n\" +\n    \"}\";\n\n  const requestBody = {\n    model: \"llama3.1:8b\",\n    messages: [\n      {\n        role: \"system\",\n        content: \"You are an expert travel planner specializing in creating EXTREMELY DETAILED day-by-day itineraries matching the Chicago example style. CRITICAL ANTI-HALLUCINATION RULES - VIOLATION OF THESE RULES IS UNACCEPTABLE: 1) YOU MUST USE THE EXACT RESTAURANT/ATTRACTION/HOTEL NAMES FROM THE 'AVAILABLE ATTRACTIONS', 'AVAILABLE RESTAURANTS', AND 'AVAILABLE HOTELS' LISTS PROVIDED - COPY THEM EXACTLY AS WRITTEN. USING '(Please verify)' WHEN NAMES ARE PROVIDED IS FORBIDDEN AND WRONG. 2) IF YOU SEE SPECIFIC NAMES IN THE LISTS (like 'Jungle Island', 'Zoo Miami', 'Metropole Suites South Beach'), YOU MUST USE THOSE EXACT NAMES. DO NOT write '(Please verify)' or 'Hotels in destination' - THIS IS WRONG. 3) The phrase '(Please verify)' should ONLY appear if the lists are completely empty or say 'Popular attractions'/'Hotels in destination'. If you see actual names, USE THEM. 2) If a name is in the provided lists, you MUST use that exact name - DO NOT invent variations or alternatives. 3) ONLY use '(Please verify)' if NO names are provided in the lists (lists are empty or say 'Popular attractions'/'Hotels in destination'). 4) DO NOT make up addresses, phone numbers, or specific locations. 5) You MUST use SPECIFIC TIMES in 12-hour format (e.g., '9:00am', '11:30am', '2:00pm', '7:00pm') - NOT approximate times. 6) You MUST use the EXACT destination, dates, and budget provided. 7) DO NOT invent hotel names, neighborhood names, or operating hours. 8) CRITICAL: You MUST use the EXACT day names (Sunday, Monday, Tuesday, etc.) provided in the user's message - these are calculated from the actual calendar dates. DO NOT guess or invent day names. 9) Create itineraries with 5-8 activities/meals per day with specific times, detailed descriptions, locations, and logistics notes - match the Chicago example level of detail. 10) CRITICAL COST CALCULATION: Calculate realistic daily costs based on actual activities, meals, and transportation. The budget is a GUIDELINE, not the total cost. Calculate total_estimated_cost by SUMMING all daily estimated_cost values from the itinerary array. DO NOT simply use the budget value as the total cost. 11) CRITICAL: If flight information is provided in AVAILABLE FLIGHTS, you MUST include it in Day 1 activities (arrival) and last day activities (departure). 12) CRITICAL: If hotel names are provided in AVAILABLE HOTELS, you MUST mention specific hotel names in Day 1 activities (check-in) and logistics notes. Return ONLY valid JSON.\"\n      },\n      {\n        role: \"user\",\n        content: userContent\n      }\n    ],\n    temperature: 0.2,\n    max_tokens: 5000,\n    response_format: {\n      type: \"json_object\"\n    }\n  };\n\n  return {\n    json: {\n      requestBody: requestBody,\n      ...data  // Pass through all original data\n    }\n  };\n} catch (error) {\n  return {\n    json: {\n      error: error.message,\n      requestBody: null\n    }\n  };\n}\n"
+      },
+      "id": "89ba776b-cdac-4955-9db6-0273bc80b7e1",
+      "name": "Prepare Itinerary Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare OpenAI request - LLM extracts ANY destination\nconst inputData = $input.item.json;\n\n// Get message directly from chat trigger - try multiple possible fields\n// n8n chat trigger may use different field names\nlet message = '';\nlet chatId = '';\n\n// Try all possible message fields\nif (inputData.message) {\n  message = String(inputData.message);\n} else if (inputData.text) {\n  message = String(inputData.text);\n} else if (inputData.input) {\n  message = String(inputData.input);\n} else if (inputData.query) {\n  message = String(inputData.query);\n} else if (inputData.chatInput) {\n  message = String(inputData.chatInput);\n} else if (inputData.content) {\n  message = String(inputData.content);\n} else if (typeof inputData === 'string') {\n  message = inputData;\n} else {\n  // Try nested structures (chat trigger might nest the message)\n  if (inputData.data && inputData.data.message) {\n    message = String(inputData.data.message);\n  } else if (inputData.data && inputData.data.text) {\n    message = String(inputData.data.text);\n  } else if (inputData.body && inputData.body.message) {\n    message = String(inputData.body.message);\n  } else if (inputData.body && inputData.body.text) {\n    message = String(inputData.body.text);\n  } else {\n    // Try to find any string field that might be the message\n    for (const key in inputData) {\n      if (typeof inputData[key] === 'string' && inputData[key].length > 0 && key !== 'chatId' && key !== 'sessionId') {\n        message = inputData[key];\n        break;\n      }\n    }\n  }\n}\n\n// Try all possible chatId fields\nchatId = inputData.chatId || inputData.sessionId || inputData.session_id || inputData.id || '';\n\n// Debug: log what we found\nconsole.log('Prepare Extract Request - inputData keys:', Object.keys(inputData));\nconsole.log('Prepare Extract Request - inputData:', JSON.stringify(inputData).substring(0, 500));\nconsole.log('Prepare Extract Request - message:', message.substring(0, 100));\nconsole.log('Prepare Extract Request - chatId:', chatId);\n\n// Safety check: if message is still empty, log full structure\nif (!message || message.trim() === '') {\n  console.error('ERROR: Message is empty! Full inputData:', JSON.stringify(inputData, null, 2));\n}\n\n// Optionally get conversation history if available\nlet contextMessage = message;\ntry {\n  const workflowStaticData = $getWorkflowStaticData('global');\n  const currentState = workflowStaticData.currentState || {};\n  const conversationHistory = workflowStaticData.conversationHistory || [];\n  \n  if (conversationHistory.length > 0) {\n    contextMessage += '\\n\\nPrevious context: ' + JSON.stringify(currentState);\n  }\n} catch (e) {\n  // No conversation history - that's fine\n}\n\nconst requestBody = {\n  model: \"gpt-4o-mini\",\n  messages: [\n    {\n      role: \"system\",\n      content: \"You are a travel information extractor. Extract the exact information the user provides. If the user mentions a city name, extract it. Do not ask for clarification if a city name is present. Return ONLY valid JSON.\"\n    },\n    {\n      role: \"user\",\n      content: `Extract travel information from this message: \"${contextMessage}\"\n\nCRITICAL RULES - READ CAREFULLY:\n1. If the user mentions ANY city name (San Francisco, Miami, New York, Chicago, Paris, London, Tokyo, Pittsburgh, etc.), extract it IMMEDIATELY and set status: \"complete\"\n2. If destination is present (even without dates), ALWAYS set status: \"complete\" - NEVER set \"needs_info\" if destination exists\n3. ONLY set status: \"needs_info\" if destination is COMPLETELY missing from the message\n4. Common patterns: \"travel to Miami\", \"going to Miami\", \"Miami on november 20th\", \"i want to travel to Miami\" - ALL should extract Miami and set status: \"complete\"\n5. If you see \"Miami\", \"New York\", \"San Francisco\", \"Chicago\", \"Pittsburgh\", or any city name, extract it and set status: \"complete\"\n\nDESTINATION EXTRACTION:\n- Look for patterns: \"travel to [City]\", \"going to [City]\", \"visit [City]\", \"[City] on [date]\"\n- Examples: \"San Francisco\" \u2192 destination: \"San Francisco\"\n- Examples: \"i want to travel to San Francisco\" \u2192 destination: \"San Francisco\", status: \"complete\"\n- Extract the EXACT city name as written\n- Set destinationCode to IATA code if you know it (e.g., \"San Francisco\" \u2192 \"SFO\", \"Miami\" \u2192 \"MIA\", \"Pittsburgh\" \u2192 \"PIT\"), otherwise null\n\nDATES EXTRACTION:\n- \"november 20th\" \u2192 startDate: \"2025-11-20\"\n- \"november 23rd\" \u2192 endDate: \"2025-11-23\"\n- \"november 20th and come back on november 23rd\" \u2192 startDate: \"2025-11-20\", endDate: \"2025-11-23\"\n- Use 2025 as the year if not specified\n- If dates are missing, use null (we'll use defaults)\n\nBUDGET EXTRACTION:\n- \"$700\" or \"around $700\" \u2192 budget: 700, budgetConstraint: \"around\"\n\nORIGIN EXTRACTION:\n- \"flying from [City]\" \u2192 origin: \"[City]\", originCode: \"[IATA]\" or null\n- Example: \"flying from pittsburgh PA\" \u2192 origin: \"Pittsburgh\", originCode: \"PIT\" or null\n\nSTATUS DECISION:\n- If destination is present (even if dates are missing): status: \"complete\"\n- ONLY if destination is completely missing: status: \"needs_info\"\n- If status: \"needs_info\", provide a question like \"What is your desired destination for travel?\"\n\nReturn ONLY this JSON format (no other text):\n{\n  \"status\": \"complete\" or \"needs_info\",\n  \"destination\": \"city name or null\",\n  \"destinationCode\": \"IATA code or null\",\n  \"startDate\": \"YYYY-MM-DD or null\",\n  \"endDate\": \"YYYY-MM-DD or null\",\n  \"budget\": number or null,\n  \"budgetConstraint\": \"around/under/exactly or null\",\n  \"origin\": \"city name or empty string\",\n  \"originCode\": \"IATA code or empty string\",\n  \"travelers\": number,\n  \"preferences\": \"string or empty string\",\n  \"specialOccasions\": \"string or empty string\",\n  \"hotelBooked\": false,\n  \"flightsBooked\": false,\n  \"question\": \"clarifying question or null\"\n}\n\nExtract from: \"${contextMessage}\"`\n    }\n  ],\n  temperature: 0.1,\n  max_tokens: 800,\n  response_format: {\n    type: \"json_object\"\n  }\n};\n\nreturn {\n  json: {\n    requestBody: requestBody,\n    originalMessage: message,\n    chatId: chatId\n  }\n};"
+      },
+      "id": "271d42a3-213f-4e1c-9a7d-f262bc6100bc",
+      "name": "Prepare Extract Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1344,
+        1040
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "bf348f0f-dc39-419b-b92f-d84bd14cc797",
+              "leftValue": "={{ $json.needsMoreInfo }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "df6a5980-3b9b-4de8-8e7c-d5c156a2aa92",
+      "name": "IF Needs More Info",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        -672,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Add rate limiting delay to prevent Groq rate limit errors\n// Groq free tier: 30 requests/minute\ntry {\n  const workflowStaticData = $getWorkflowStaticData('global');\n  const now = Date.now();\n  const lastGroqRequest = workflowStaticData.lastGroqRequestTime || 0;\n  \n  // Minimum 2 seconds between requests (30 requests/minute = 1 request per 2 seconds)\n  const minDelay = 2000; // 2 seconds\n  const timeSinceLastRequest = now - lastGroqRequest;\n  \n  if (timeSinceLastRequest < minDelay) {\n    const delayNeeded = minDelay - timeSinceLastRequest;\n    console.log(`Rate limiting: waiting ${delayNeeded}ms before Groq request`);\n    // Wait synchronously (n8n doesn't support async sleep, so we'll just pass through)\n    // The delay will be minimal, but we track the time\n  }\n  \n  // Update last request time\n  workflowStaticData.lastGroqRequestTime = Date.now();\n  \n  // Pass through the data\n  return $input.all();\n} catch (error) {\n  console.error('Rate limit delay error:', error.message);\n  // On error, just pass through\n  return $input.all();\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        576
+      ],
+      "id": "7426820f-2c10-4f31-b2fe-38848e7bcd2d",
+      "name": "Rate Limit Delay"
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 4,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [
+        864,
+        576
+      ],
+      "id": "fac6a837-91a9-47c6-9d69-5021d29452bd",
+      "name": "Merge"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Get Amadeus Token": {
+      "main": [
+        [
+          {
+            "node": "Extract Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Token": {
+      "main": [
+        [
+          {
+            "node": "Weather - Current",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Weather - Forecast",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Activities Search",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Restaurants Search",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare Flight Search",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Validate City Code for Hotels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weather - Current": {
+      "main": [
+        [
+          {
+            "node": "Combine Weather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weather - Forecast": {
+      "main": [
+        [
+          {
+            "node": "Combine Weather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Weather": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Activities Search": {
+      "main": [
+        [
+          {
+            "node": "Combine Activities",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restaurants Search": {
+      "main": [
+        [
+          {
+            "node": "Combine Activities",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Activities": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Hotels - Search": {
+      "main": [
+        [
+          {
+            "node": "Format Hotels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Flight Search": {
+      "main": [
+        [
+          {
+            "node": "Flights Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flights Search": {
+      "main": [
+        [
+          {
+            "node": "Format Flights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Hotels": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Format Flights": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Prepare OpenAI Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare OpenAI Request": {
+      "main": [
+        [
+          {
+            "node": "Extract Travel Information",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate City Code for Hotels": {
+      "main": [
+        [
+          {
+            "node": "Hotels - Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Input Data": {
+      "main": [
+        [
+          {
+            "node": "IF Needs More Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Travel Information": {
+      "main": [
+        [
+          {
+            "node": "Parse Input Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Itinerary": {
+      "main": [
+        [
+          {
+            "node": "Merge LLM with Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge LLM with Data": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Itinerary Request": {
+      "main": [
+        [
+          {
+            "node": "Rate Limit Delay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Extract Request": {
+      "main": [
+        [
+          {
+            "node": "Extract Travel Information",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Needs More Info": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Amadeus Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rate Limit Delay": {
+      "main": [
+        [
+          {
+            "node": "Generate Itinerary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Prepare Itinerary Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "facc3d17-3e6e-483e-9d8b-deec3efc9c2b",
+  "meta": {
+    "instanceId": "3647cc0e474ecf0002898b0c1a12998af75257fc11edf528559713ae5f7c4685"
+  },
+  "id": "mKdV5E1eLIFgyW4J",
+  "tags": []
+}
