@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Travel Planning Agent</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>✈️ AI Travel Planning Agent</h1>
+            <p class="subtitle">Plan your perfect trip with AI-powered recommendations</p>
+            <p class="privacy-note">🔒 Your data is never saved - completely private</p>
+        </header>
+
+        <div class="chat-container">
+            <div id="chat-messages" class="chat-messages">
+                <div class="message bot-message">
+                    <div class="message-content">
+                        <p>👋 Hi! I'm your AI travel planning assistant. I can help you plan your perfect trip!</p>
+                        <p><strong>Try asking me:</strong></p>
+                        <ul>
+                            <li>"Plan a trip to Paris from January 15-22, 2025 with a $2000 budget for 2 people"</li>
+                            <li>"I want to visit Tokyo, budget is $3000, dates are March 1-10, 2025"</li>
+                            <li>"Help me plan a vacation to London, $1500 budget, 1 week in February"</li>
+                        </ul>
+                        <p>Or fill out the form below for structured input.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="input-container">
+                <div class="input-wrapper">
+                    <textarea 
+                        id="message-input" 
+                        placeholder="Ask me about your travel plans... (e.g., 'Plan a trip to Paris, $2000 budget, Jan 15-22, 2025')"
+                        rows="2"
+                    ></textarea>
+                    <button id="send-button" onclick="sendMessage()">
+                        <span>Send</span>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="22" y1="2" x2="11" y2="13"></line>
+                            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                        </svg>
+                    </button>
+                </div>
+                <div class="quick-actions">
+                    <button class="quick-btn" onclick="fillQuickInput('Plan a trip to Paris, $2000 budget, Jan 15-22, 2025, 2 people')">
+                        Paris Example
+                    </button>
+                    <button class="quick-btn" onclick="fillQuickInput('I want to visit Tokyo, $3000 budget, March 1-10, 2025')">
+                        Tokyo Example
+                    </button>
+                    <button class="quick-btn" onclick="showForm()">
+                        Use Form
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Structured Form (Hidden by default) -->
+        <div id="form-container" class="form-container" style="display: none;">
+            <h2>Structured Travel Planning</h2>
+            <form id="travel-form" onsubmit="submitForm(event)">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="destination">Destination *</label>
+                        <input type="text" id="destination" name="destination" required placeholder="e.g., Paris">
+                    </div>
+                    <div class="form-group">
+                        <label for="origin">Origin (Optional)</label>
+                        <input type="text" id="origin" name="origin" placeholder="e.g., New York">
+                    </div>
+                    <div class="form-group">
+                        <label for="startDate">Start Date *</label>
+                        <input type="date" id="startDate" name="startDate" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="endDate">End Date *</label>
+                        <input type="date" id="endDate" name="endDate" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="budget">Budget ($) *</label>
+                        <input type="number" id="budget" name="budget" required min="100" placeholder="2000">
+                    </div>
+                    <div class="form-group">
+                        <label for="travelers">Number of Travelers *</label>
+                        <input type="number" id="travelers" name="travelers" required min="1" value="1">
+                    </div>
+                    <div class="form-group">
+                        <label for="ageGroup">Age Group</label>
+                        <select id="ageGroup" name="ageGroup">
+                            <option value="Adults (18-35)">Adults (18-35)</option>
+                            <option value="Adults (36-50)">Adults (36-50)</option>
+                            <option value="Adults (50+)">Adults (50+)</option>
+                            <option value="Family with Kids">Family with Kids</option>
+                            <option value="Seniors">Seniors</option>
+                        </select>
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="preferences">Preferences (e.g., museums, food, art, beaches)</label>
+                        <input type="text" id="preferences" name="preferences" placeholder="museums, food, art">
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="specialOccasions">Special Occasions (Optional)</label>
+                        <input type="text" id="specialOccasions" name="specialOccasions" placeholder="e.g., Anniversary, Birthday">
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="submit-btn">Generate Itinerary</button>
+                    <button type="button" class="cancel-btn" onclick="hideForm()">Cancel</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Results Container -->
+        <div id="results-container" class="results-container" style="display: none;">
+            <h2>Your Travel Itinerary</h2>
+            <div id="results-content"></div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
+
+
+
+
