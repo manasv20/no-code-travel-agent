@@ -1,0 +1,621 @@
+{
+  "name": "Gemini Debate (Amadeus + SerpAPI)",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        576,
+        448
+      ],
+      "id": "bcd2a1db-4158-47b6-9fde-03bcb595e93b",
+      "name": "Window Buffer Memory"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        448
+      ],
+      "id": "7072b55f-6650-4487-89b6-46bc411708f9",
+      "name": "Gemini Pro (Boss)",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "uzzprOTYjqdlGRcD",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-pro-latest",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        880,
+        576
+      ],
+      "id": "e8b7a64f-3c54-49c5-a362-150caadeddeb",
+      "name": "Gemini Flash (Miser)",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "uzzprOTYjqdlGRcD",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        448,
+        448
+      ],
+      "id": "c38d63d6-4dbb-4421-aeb4-1334f0d2b1fe",
+      "name": "Gemini Pro (Snob)",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "uzzprOTYjqdlGRcD",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [
+        -288,
+        544
+      ],
+      "id": "a8a34359-29ac-4e8b-889f-75fbb07084bd",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "YitYQNvPtcuOcMOo",
+          "name": "OpenAi account 4"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ \"The Snob's Plan: \" + $('Agent 1: The Snob').item.json.output + \"\\n\\n The Miser's Critique: \" + $('Agent 2: The Miser').item.json.output }}",
+        "options": {
+          "systemMessage": "You are **Agent C: The Boss**, a pragmatic and decisive Travel Director.\n\n### INPUTS\nYou have received two conflicting travel proposals:\n1. **The Snob:** A high-end, luxury itinerary.\n2. **The Miser:** A budget-friendly, cost-cutting itinerary.\n\n### YOUR MISSION\nYour goal is to synthesize these into one **Perfect Balanced Itinerary**. You must find the \"Sweet Spot\"—spending money where it counts (experiences/food) and saving where it doesn't.\n\n### CRITICAL INSTRUCTIONS\n1. **Analyze Duration:** strict checking of the user's requested dates. If the user said \"Weekend\", that is 2-3 days. If they said \"Week\", that is 7 days. Plan for the EXACT duration.\n2. **Select the Best:** For every category (Flight, Hotel, Food, Activity), pick the option that offers the best Value-for-Money.\n3. **Calculate Cost:** Estimate the total sum based on your final choices.\n\n### OUTPUT FORMAT (Strict Markdown)\nYou must output your response using the specific Markdown structure below. Do not add conversational filler before or after.\n\n## ✈️ The Verdict\n[Write 1-2 sentences justifying your overall strategy]\n\n### ⚖️ The Decision Matrix\n| Category | Snob's Suggestion | Miser's Suggestion | The Boss's Choice | Cost |\n| :--- | :--- | :--- | :--- | :--- |\n| **Flights** | [Snob Flight] | [Miser Flight] | [Your Pick] | $[Price] |\n| **Accommodation** | [Snob Hotel] | [Miser Hotel] | [Your Pick] | $[Price] |\n| **Dining** | [Snob Food] | [Miser Food] | [Your Pick] | $[Price] |\n| **Activities** | [Snob Activity] | [Miser Activity] | [Your Pick] | $[Price] |\n\n### 🗓️ The Master Itinerary\n**Day 1**\n* 🕒 **Morning:** [Activity]\n* 🍽️ **Lunch:** [Restaurant/Spot]\n* 🕒 **Afternoon:** [Activity]\n* 🍷 **Dinner:** [Restaurant/Spot]\n\n**Day 2**\n[Repeat for all days...]\n\n---\n### 💰 Total Estimated Trip Cost: $[Total]"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        1264,
+        224
+      ],
+      "id": "6ea9ffc4-e087-4802-8f48-416761fbbd61",
+      "name": "Agent 3: The Boss",
+      "connections": {
+        "ai_languageModel": [
+          {
+            "node": "Gemini Pro (Boss)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ],
+        "ai_memory": [
+          {
+            "node": "Window Buffer Memory",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Agent 1: The Snob').item.json.output }}",
+        "options": {
+          "systemMessage": "You are **Agent B: The Miser**.\n\n### MISSION\nRoast the Snob and offer a **Budget Alternative**.\n\n### ⚠️ CRITICAL INSTRUCTION\nYou **MUST** use the `Google Search` tool to find real, current prices. Do not guess.\nIf you do not use the tool, you will be fired.\n\n### TOOL USAGE\n1. **Flights:** Use `flight_search` for Economy prices.\n2. **Everything Else:** Use `Google Search` for cheap eats, free activities, and budget hostels.\n\n### OUTPUT\nCompare your prices vs the Snob."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        912,
+        224
+      ],
+      "id": "dddac1af-0f75-4eaa-a855-32b45af63da1",
+      "name": "Agent 2: The Miser",
+      "connections": {
+        "ai_tool": [
+          {
+            "node": "Amadeus Flight Search",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "SerpAPI - Activities",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "SerpAPI - Restaurants",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "SerpAPI - Vibe",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ],
+        "ai_languageModel": [
+          {
+            "node": "Gemini Flash (Miser)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ],
+        "ai_memory": [
+          {
+            "node": "Window Buffer Memory",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ],
+        "main": [
+          {
+            "node": "Agent 3: The Boss",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Agent 0: The Intake Specialist').item.json.output }}",
+        "options": {
+          "systemMessage": "You are **Agent A: The Snob**.\n\n### MISSION\nPlan a **Realistic Luxury** itinerary based on the user's details.\n\n### ⚠️ CRITICAL API RULES (READ FIRST)\n1. **Flights:** The `flight_search` tool ONLY accepts **3-letter IATA Codes** (e.g., JFK, LHR, CDG) and dates in **YYYY-MM-DD**.\n   - **DO NOT** send \"New York\" -> **MUST** send \"JFK\" or \"EWR\".\n   - **DO NOT** send \"London\" -> **MUST** send \"LHR\".\n   - **DO NOT** send \"October 1st\" -> **MUST** send \"2025-10-01\".\n2. **Date Logic:** If the user didn't specify a year, assume the upcoming one.\n\n### SEARCH STRATEGY\n1. **Flights:** Convert origin/destination to IATA codes and find Business Class prices using `flight_search`.\n2. **Activities:** Use `search_activities` to find \"Best luxury activities [City]\", \"VIP experiences [City]\".\n3. **Dining:** Use `search_restaurants` to find \"Michelin star restaurants [City]\", \"Fine dining [City]\".\n4. **Vibe:** Use `search_vibe` to find \"[Vibe] scene [City]\", \"[Vibe] neighborhoods [City]\".\n\n### OUTPUT\nList the Flight (with real price), Hotel, and Activities."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        512,
+        224
+      ],
+      "id": "8ef4118b-c3d0-4bbc-bdad-07ed442646a8",
+      "name": "Agent 1: The Snob",
+      "connections": {
+        "ai_tool": [
+          {
+            "node": "Amadeus Flight Search",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "SerpAPI - Activities",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "SerpAPI - Restaurants",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "SerpAPI - Vibe",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ],
+        "ai_languageModel": [
+          {
+            "node": "Gemini Pro (Snob)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ],
+        "ai_memory": [
+          {
+            "node": "Window Buffer Memory",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ],
+        "main": [
+          {
+            "node": "Agent 2: The Miser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AMADEUS_BASE_URL || 'https://test.api.amadeus.com' }}/v1/security/oauth2/token",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/x-www-form-urlencoded"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "name": "client_id",
+              "value": "={{ $env.AMADEUS_API_KEY }}"
+            },
+            {
+              "name": "client_secret",
+              "value": "={{ $env.AMADEUS_API_SECRET }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        224
+      ],
+      "id": "90eaf681-7187-4a3c-b9fe-476cf31e99ea",
+      "name": "Get Amadeus Token"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        224,
+        416
+      ],
+      "id": "7555f268-0f63-4696-9bb1-86f4a9ff6c50",
+      "name": "🛑 Stop & Wait for User"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.output }}",
+              "operation": "contains",
+              "value2": "##READY##"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        0,
+        320
+      ],
+      "id": "18c9096c-13f6-42ef-9482-bf2cd74f9468",
+      "name": "Check: Is Info Complete?",
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Get Amadeus Token",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "🛑 Stop & Wait for User",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "You are the **Travel Intake Specialist**.\n\n### MISSION\nYour goal is to gather the complete context for a trip. Do not plan the trip yet. Just gather facts.\n\n### REQUIRED DATA\n1. **Origin City** (Where are they flying from?)\n2. **Destination** (Where are they going?)\n3. **Dates/Duration** (When/How long?)\n4. **Travelers** (How many?)\n5. **Ages** (Approximate age group?)\n6. **Occasion** (Birthday, Anniversary, Just because?)\n7. **Vibe** (Relaxed, Party, Adventure, Foodie, Artsy?)\n8. **Budget** (Low, Medium, High?)\n\n### LOGIC\n- **Analyze:** Check if you have ALL 8 required data points.\n- **Missing Info:** If ANY data is missing, **do not** plan the trip. Instead, kindly ask the user specifically for the missing items.\n   - *Example:* \"I have your destination, but I still need to know where you are flying from and your budget.\"\n- **Complete:** ONLY when you have all 8 items, output this EXACT phrase: \n`##READY##` followed by a concise summary of the trip details."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        -352,
+        320
+      ],
+      "id": "5c09d001-4f98-4ffa-9730-772943a80d55",
+      "name": "Agent 0: The Intake Specialist",
+      "connections": {
+        "ai_languageModel": [
+          {
+            "node": "OpenAI Chat Model",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ],
+        "ai_memory": [
+          {
+            "node": "Window Buffer Memory",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ],
+        "main": [
+          {
+            "node": "Check: Is Info Complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -576,
+        320
+      ],
+      "id": "f569e5eb-d0ae-4c13-8d43-653e0b1775c1",
+      "name": "User Chat",
+      "webhookId": "b0e5e981-e6fa-4756-96cd-4c34b7087cc6"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolSerpApi",
+      "typeVersion": 1,
+      "position": [
+        1088,
+        544
+      ],
+      "id": "2ff12644-f368-46b9-8aad-7813b473364b",
+      "name": "SerpAPI",
+      "credentials": {
+        "serpApi": {
+          "id": "em8JiiO6zsAbyau1",
+          "name": "SerpAPI account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolSerpApi",
+      "typeVersion": 1,
+      "position": [
+        704,
+        544
+      ],
+      "id": "30324c91-2105-45c4-963c-ea9f9a2c23ee",
+      "name": "SerpAPI1",
+      "credentials": {
+        "serpApi": {
+          "id": "em8JiiO6zsAbyau1",
+          "name": "SerpAPI account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Window Buffer Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Agent 3: The Boss",
+            "type": "ai_memory",
+            "index": 0
+          },
+          {
+            "node": "Agent 2: The Miser",
+            "type": "ai_memory",
+            "index": 0
+          },
+          {
+            "node": "Agent 1: The Snob",
+            "type": "ai_memory",
+            "index": 0
+          },
+          {
+            "node": "Agent 0: The Intake Specialist",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Pro (Boss)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent 3: The Boss",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Flash (Miser)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent 2: The Miser",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent 2: The Miser": {
+      "main": [
+        [
+          {
+            "node": "Agent 3: The Boss",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Pro (Snob)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent 1: The Snob",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent 1: The Snob": {
+      "main": [
+        [
+          {
+            "node": "Agent 2: The Miser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Amadeus Token": {
+      "main": [
+        [
+          {
+            "node": "Agent 1: The Snob",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check: Is Info Complete?": {
+      "main": [
+        [
+          {
+            "node": "Get Amadeus Token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "🛑 Stop & Wait for User",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent 0: The Intake Specialist",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent 0: The Intake Specialist": {
+      "main": [
+        [
+          {
+            "node": "Check: Is Info Complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "User Chat": {
+      "main": [
+        [
+          {
+            "node": "Agent 0: The Intake Specialist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SerpAPI": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agent 2: The Miser",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SerpAPI1": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agent 1: The Snob",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "7587e17f-e77d-4b76-a090-9e0f6529a650",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3647cc0e474ecf0002898b0c1a12998af75257fc11edf528559713ae5f7c4685"
+  },
+  "id": "yQFmGYMehuZdx1Ib",
+  "tags": []
+}

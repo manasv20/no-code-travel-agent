@@ -73,14 +73,17 @@ See `WORKFLOW_GUIDE.md` for detailed instructions on building the travel agent w
 
 ```
 Travel Agent/
-├── docker-compose.yml      # Docker configuration
-├── .env.example            # Environment variables template
-├── .env                    # Your actual API keys (not in git)
-├── API_SETUP.md            # Step-by-step API signup guide
-├── WORKFLOW_GUIDE.md       # n8n workflow building guide
-├── README.md               # This file
-├── start-n8n.sh           # Start script
-└── stop-n8n.sh            # Stop script
+├── docker-compose.yml                    # Docker configuration
+├── .env.example                          # Environment variables template
+├── .env                                  # Your actual API keys (not in git)
+├── API_SETUP.md                          # Step-by-step API signup guide
+├── WORKFLOW_GUIDE.md                     # n8n workflow building guide
+├── GEMINI_DEBATE_GUIDE.md                # Gemini Debate workflow guide
+├── README.md                             # This file
+├── travel-agent-n8n-workflow.json        # Main travel agent workflow
+├── Gemini Debate (Amadeus + SerpAPI).json # Multi-agent debate workflow
+├── start-n8n.sh                         # Start script
+└── stop-n8n.sh                          # Stop script
 ```
 
 ## 🔧 Configuration
@@ -89,7 +92,7 @@ Travel Agent/
 
 All configuration is done via the `.env` file. Copy `.env.example` to `.env` and fill in your values.
 
-**Required:**
+**Required for Main Travel Agent:**
 - `N8N_BASIC_AUTH_USER`: Username for n8n access
 - `N8N_BASIC_AUTH_PASSWORD`: Password for n8n access
 - `GROQ_API_KEY`: For AI itinerary generation
@@ -99,12 +102,38 @@ All configuration is done via the `.env` file. Copy `.env.example` to `.env` and
 - `APIFY_API_KEY`: For Airbnb listings
 - `EVENTBRITE_TOKEN`: For events
 
+**Additional for Gemini Debate Workflow:**
+- `GOOGLE_GEMINI_API_KEY`: For Gemini Pro/Flash models
+- `OPENAI_API_KEY`: For Intake Specialist agent
+- `SERPAPI_KEY`: For activity/restaurant search
+
 See `.env.example` for all available options.
+
+## 📦 Available Workflows
+
+This repository contains multiple n8n workflows for different travel planning approaches:
+
+### 1. Travel Agent (Chat-Based)
+- **File**: `travel-agent-n8n-workflow.json`
+- **Description**: Main travel planning workflow with LLM extraction, real-time API integration, and itinerary generation
+- **Features**: Natural language processing, multi-API integration, error handling
+- **See**: Main workflow documentation above
+
+### 2. Gemini Debate (Amadeus + SerpAPI)
+- **File**: `Gemini Debate (Amadeus + SerpAPI).json`
+- **Description**: Multi-agent debate system that creates balanced itineraries through agent collaboration
+- **Features**: 
+  - Three specialized AI agents (Snob, Miser, Boss)
+  - Real-time flight pricing via Amadeus
+  - Activity/restaurant search via SerpAPI
+  - Intelligent synthesis of luxury vs budget options
+- **See**: `GEMINI_DEBATE_GUIDE.md` for complete setup and usage instructions
 
 ## 📚 Documentation
 
 - **`API_SETUP.md`**: Complete guide to getting all API keys
 - **`WORKFLOW_GUIDE.md`**: How to build workflows in n8n
+- **`GEMINI_DEBATE_GUIDE.md`**: Complete guide for the Gemini Debate workflow
 - **`DEPLOYMENT.md`**: Cloud deployment instructions (coming soon)
 
 ## 🧪 Testing
